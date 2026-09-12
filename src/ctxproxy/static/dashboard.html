@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ctxproxy</title>
+<style>
+:root{
+  color-scheme:light;
+  --bg:#f7f7f5;--surface:#fcfcfb;--line:#e4e3df;--ink:#0b0b0b;--ink2:#52514e;--ink3:#8a8985;
+  --s1:#2a78d6;--s2:#eb6834;--base:#8a8985;--good:#0ca30c;--crit:#d03b3b;--warn:#fab219;
+  --s1-fill:rgba(42,120,214,.14);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#111110;--surface:#1a1a19;--line:#2e2e2c;--ink:#ffffff;--ink2:#c3c2b7;--ink3:#8a8985;
+    --s1:#3987e5;--s2:#d95926;--base:#8a8985;--s1-fill:rgba(57,135,229,.18);
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#111110;--surface:#1a1a19;--line:#2e2e2c;--ink:#ffffff;--ink2:#c3c2b7;--ink3:#8a8985;
+  --s1:#3987e5;--s2:#d95926;--base:#8a8985;--s1-fill:rgba(57,135,229,.18);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;padding-block:24px;padding-inline:20px}
+.wrap{max-width:1180px;margin-inline:auto}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 16px;margin-bottom:20px}
+h1{font-size:20px;margin:0;font-weight:600}
+h2{font-size:15px;margin:0 0 10px;font-weight:600}
+.sub{color:var(--ink2);font-size:13px}
+.live{display:inline-flex;align-items:center;gap:6px;color:var(--ink2);font-size:12px;margin-left:auto}
+.live i{width:8px;height:8px;border-radius:50%;background:var(--good);display:inline-block}
+.live.stale i{background:var(--crit)}
+a{color:var(--s1)}
+.crumb{font-size:13px;margin-bottom:12px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:20px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.tile .k{color:var(--ink2);font-size:12px}
+.tile .v{font-size:24px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.2;margin-top:2px}
+.tile .d{color:var(--ink3);font-size:12px;margin-top:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px;margin-bottom:20px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;min-width:0}
+.card.wide{grid-column:1/-1}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--ink2);margin-bottom:6px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend b{display:inline-block;width:14px;height:0;border-top:2px solid var(--c)}
+.legend b.dash{border-top-style:dashed}
+.legend b.dot{width:8px;height:8px;border:2px solid var(--c);border-radius:50%;background:var(--surface)}
+.legend b.box{width:10px;height:10px;background:var(--c);border:0;border-radius:2px}
+.chart{position:relative;width:100%;height:220px}
+.chart svg{width:100%;height:100%;display:block;overflow:visible}
+.chart .grid line{stroke:var(--line);stroke-width:1}
+.chart .axis text{fill:var(--ink3);font-size:11px}
+.chart .axis line{stroke:var(--line)}
+.tip{position:absolute;pointer-events:none;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:12px;color:var(--ink);box-shadow:0 4px 14px rgba(0,0,0,.12);white-space:nowrap;display:none;z-index:2}
+.tip .t{color:var(--ink2);margin-bottom:2px}
+.tip .r{display:flex;justify-content:space-between;gap:14px;font-variant-numeric:tabular-nums}
+.tip .r b{font-weight:500}
+.tip .r i{width:8px;height:8px;border-radius:2px;display:inline-block;margin-right:6px;background:var(--c)}
+.empty{color:var(--ink3);text-align:center;padding:40px 12px;font-size:13px}
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap;vertical-align:top}
+th{color:var(--ink2);font-weight:500;font-size:12px}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+tr.row{cursor:pointer}
+tr.row:hover td{background:var(--s1-fill)}
+code{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink2)}
+.pos{color:var(--good)}.neg{color:var(--crit)}
+.why{white-space:normal;max-width:360px;color:var(--ink2)}
+.name{font-weight:600}
+.title{color:var(--ink2);font-size:12px;white-space:normal;max-width:360px}
+.note{color:var(--ink3);font-size:12px;margin-top:8px}
+.pill{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:0 8px;font-size:11px;color:var(--ink2)}
+.bars{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;align-items:center;font-size:12px}
+.bars .lab{color:var(--ink2);white-space:nowrap}
+.bars .bar{position:relative;height:10px;border-radius:0 4px 4px 0;background:var(--c);opacity:.95}
+.bars .val{position:absolute;left:calc(100% + 6px);top:-4px;color:var(--ink2);font-variant-numeric:tabular-nums}
+.bars .grp{grid-column:1/-1;font-weight:500;margin-top:6px;font-size:12px}
+@media (max-width:700px){.chart{height:180px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>ctxproxy</h1>
+  <span class="sub" id="cfg"></span>
+  <span class="live" id="live"><i></i><span>connecting…</span></span>
+</header>
+<div id="app"></div>
+</div>
+
+<script>
+const CFG = __CTXPROXY_CONFIG__;
+const $ = (s, el=document) => el.querySelector(s);
+const fmtTok = n => { n = Math.round(n||0); return n >= 1e6 ? (n/1e6).toFixed(2)+'M' : n >= 1e3 ? (n/1e3).toFixed(1)+'k' : String(n); };
+const fmtUsd = x => { x = x||0; const a = Math.abs(x); return (x<0?'−':'') + '$' + (a >= 1 ? a.toFixed(2) : a >= 0.01 ? a.toFixed(3) : a.toFixed(4)); };
+const pct = x => (100*(x||0)).toFixed(0)+'%';
+const ago = ts => { const d = Math.max(0, Date.now()/1000 - ts); for (const [u,s] of [['d',86400],['h',3600],['m',60]]) if (d >= s) return Math.floor(d/s)+u+' ago'; return Math.floor(d)+'s ago'; };
+const when = ts => new Date(ts*1000).toLocaleString();
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+$('#cfg').textContent = `v${CFG.version} · policy ${CFG.policy} · compact above ${CFG.high_water.toLocaleString()} tok down to ${CFG.low_water.toLocaleString()} · → ${CFG.upstream}`;
+
+// ---------------------------------------------------------------- charts
+// lineChart(el, {series:[{name,color,dash,points:[{x,y,meta}]}], xLabel(x), yFmt, markers:[{x,kind}]})
+function lineChart(el, spec){
+  el.innerHTML = '';
+  const W = el.clientWidth || 600, H = el.clientHeight || 220, m = {t:10, r:14, b:26, l:46};
+  const pts = spec.series.flatMap(s => s.points);
+  if (!pts.length){ el.innerHTML = '<div class="empty">no data yet</div>'; return; }
+  const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs) || x0 + 1;
+  const yMax = spec.yMax ?? Math.max(...ys, 1e-9) * 1.08, yMin = spec.yMin ?? Math.min(0, ...ys);
+  const X = x => m.l + (x1 === x0 ? 0.5 : (x - x0)/(x1 - x0)) * (W - m.l - m.r);
+  const Y = y => m.t + (1 - (y - yMin)/(yMax - yMin || 1)) * (H - m.t - m.b);
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg'); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const g = (cls) => { const e = document.createElementNS(ns, 'g'); if (cls) e.setAttribute('class', cls); svg.appendChild(e); return e; };
+  const grid = g('grid'), axis = g('axis');
+  const ticks = 4;
+  for (let i = 0; i <= ticks; i++){
+    const y = yMin + (yMax - yMin) * i / ticks, yy = Y(y);
+    const l = document.createElementNS(ns, 'line'); l.setAttribute('x1', m.l); l.setAttribute('x2', W - m.r); l.setAttribute('y1', yy); l.setAttribute('y2', yy); grid.appendChild(l);
+    const t = document.createElementNS(ns, 'text'); t.setAttribute('x', m.l - 6); t.setAttribute('y', yy + 4); t.setAttribute('text-anchor', 'end'); t.textContent = spec.yFmt(y); axis.appendChild(t);
+  }
+  const xt = Math.max(2, Math.min(Math.floor(W / 120), pts.length));
+  for (let i = 0; i < xt; i++){
+    const x = x0 + (x1 - x0) * i / Math.max(1, xt - 1);
+    const t = document.createElementNS(ns, 'text'); t.setAttribute('x', X(x)); t.setAttribute('y', H - 8); t.setAttribute('text-anchor', i === 0 ? 'start' : i === xt - 1 ? 'end' : 'middle'); t.textContent = spec.xLabel(x); axis.appendChild(t);
+  }
+  // markers (compaction events) as thin ticks along the baseline
+  for (const mk of spec.markers || []){
+    const l = document.createElementNS(ns, 'line'); l.setAttribute('x1', X(mk.x)); l.setAttribute('x2', X(mk.x));
+    l.setAttribute('y1', m.t); l.setAttribute('y2', H - m.b); l.setAttribute('stroke', css('--warn')); l.setAttribute('stroke-width', '1.5'); l.setAttribute('stroke-dasharray', '3 3'); l.setAttribute('opacity', '.95'); grid.appendChild(l);
+  }
+  for (const s of spec.series){
+    if (!s.points.length) continue;
+    const d = s.points.map((p, i) => (i ? 'L' : 'M') + X(p.x).toFixed(1) + ' ' + Y(p.y).toFixed(1)).join(' ');
+    if (s.fill){
+      const a = document.createElementNS(ns, 'path');
+      a.setAttribute('d', d + ` L${X(s.points.at(-1).x).toFixed(1)} ${Y(yMin)} L${X(s.points[0].x).toFixed(1)} ${Y(yMin)} Z`);
+      a.setAttribute('fill', s.fill); svg.appendChild(a);
+    }
+    const p = document.createElementNS(ns, 'path'); p.setAttribute('d', d); p.setAttribute('fill', 'none');
+    p.setAttribute('stroke', s.color); p.setAttribute('stroke-width', '2'); p.setAttribute('stroke-linejoin', 'round');
+    if (s.dash) p.setAttribute('stroke-dasharray', '5 4');
+    svg.appendChild(p);
+    if (s.points.length === 1){ const c = document.createElementNS(ns, 'circle'); c.setAttribute('cx', X(s.points[0].x)); c.setAttribute('cy', Y(s.points[0].y)); c.setAttribute('r', 4); c.setAttribute('fill', s.color); svg.appendChild(c); }
+  }
+  // hover layer
+  const cross = document.createElementNS(ns, 'line'); cross.setAttribute('y1', m.t); cross.setAttribute('y2', H - m.b); cross.setAttribute('stroke', css('--ink3')); cross.setAttribute('stroke-width', '1'); cross.style.display = 'none'; svg.appendChild(cross);
+  const dots = spec.series.map(s => { const c = document.createElementNS(ns, 'circle'); c.setAttribute('r', 4.5); c.setAttribute('fill', s.color); c.setAttribute('stroke', css('--surface')); c.setAttribute('stroke-width', '2'); c.style.display = 'none'; svg.appendChild(c); return c; });
+  el.appendChild(svg);
+  const tip = document.createElement('div'); tip.className = 'tip'; el.appendChild(tip);
+  const base = spec.series.reduce((a, s) => s.points.length > a.points.length ? s : a, spec.series[0]);
+  el.onmousemove = ev => {
+    const r = el.getBoundingClientRect(); const px = (ev.clientX - r.left) * W / r.width;
+    let best = 0, bd = 1e18;
+    base.points.forEach((p, i) => { const d = Math.abs(X(p.x) - px); if (d < bd){ bd = d; best = i; } });
+    const x = base.points[best].x;
+    cross.setAttribute('x1', X(x)); cross.setAttribute('x2', X(x)); cross.style.display = '';
+    let rows = '';
+    spec.series.forEach((s, i) => {
+      const p = s.points.find(q => q.x === x) || s.points[best];
+      if (!p){ dots[i].style.display = 'none'; return; }
+      dots[i].setAttribute('cx', X(p.x)); dots[i].setAttribute('cy', Y(p.y)); dots[i].style.display = '';
+      rows += `<div class="r"><span><i style="--c:${s.color}"></i>${esc(s.name)}</span><b>${esc(spec.yFmt(p.y))}</b></div>`;
+    });
+    const extra = base.points[best].meta ? `<div class="t">${esc(base.points[best].meta)}</div>` : '';
+    tip.innerHTML = `<div class="t">${esc(spec.xLabel(x, true))}</div>${rows}${extra}`;
+    tip.style.display = 'block';
+    const left = (X(x) / W) * r.width; tip.style.left = Math.min(r.width - tip.offsetWidth - 4, Math.max(4, left + 12)) + 'px'; tip.style.top = '8px';
+  };
+  el.onmouseleave = () => { cross.style.display = 'none'; dots.forEach(d => d.style.display = 'none'); tip.style.display = 'none'; };
+}
+
+// ---------------------------------------------------------------- data
+let state = { stats: null, timeline: null, evals: null, session: null, detail: null };
+async function j(u){ const r = await fetch(u, {cache: 'no-store'}); if (!r.ok) throw new Error(u + ' ' + r.status); return r.json(); }
+
+async function load(){
+  const sid = location.hash.startsWith('#session=') ? decodeURIComponent(location.hash.slice(9)) : null;
+  try {
+    const [stats, tl, evals] = await Promise.all([j('/stats.json'), j('/timeline.json' + (sid ? '?session=' + encodeURIComponent(sid) : '')), state.evals ? Promise.resolve(state.evals) : j('/evals.json')]);
+    state = { ...state, stats, timeline: tl.rows, evals, session: sid, detail: sid ? await j('/stats/' + encodeURIComponent(sid) + '.json') : null };
+    $('#live').className = 'live'; $('#live span').textContent = 'live · refreshed ' + new Date().toLocaleTimeString();
+    render();
+  } catch (e) {
+    $('#live').className = 'live stale'; $('#live span').textContent = 'proxy unreachable: ' + e.message;
+  }
+}
+
+// ---------------------------------------------------------------- render
+function tiles(s, extraFirst){
+  const t = [
+    ...(extraFirst || []),
+    ['Net saved', fmtUsd(s.net_saved), `gross ${fmtUsd(s.gross_saved)} − penalties ${fmtUsd(s.penalty)}`, s.net_saved >= 0 ? 'pos' : 'neg'],
+    ['Context reduction', s.savings_pct.toFixed(1) + '%', `${fmtTok(s.tokens_removed)} of ${fmtTok(s.baseline_prompt_tokens)} tok removed`],
+    ['Billed prompt tokens', fmtTok(s.prompt_tokens), `would have been ${fmtTok(s.baseline_prompt_tokens)}`],
+    ['Cache hit ratio', pct(s.cache_hit_ratio), `${fmtTok(s.cache_read)} read · ${fmtTok(s.cache_write)} written`],
+    ['Requests', String(s.requests), `${s.compactions} compactions · ${s.restores || 0} restores`],
+    ['Spent', fmtUsd(s.cost_total), `input ${fmtUsd(s.input_cost)} · output ${fmtUsd(s.output_cost)}`],
+  ];
+  return '<div class="tiles">' + t.map(([k, v, d, cls]) => `<div class="tile"><div class="k">${k}</div><div class="v ${cls || ''}">${v}</div><div class="d">${d}</div></div>`).join('') + '</div>';
+}
+
+let hideSide = true;
+function mainRows(rows){
+  // charts follow the main agent loop: drop requests with no billed usage
+  // (aborted / errored) and, when the toggle is on, small side requests
+  // (title generation, sub-calls) under 5k prompt tokens.
+  return rows.filter(r => r.billed > 0 && (!hideSide || r.baseline >= 5000));
+}
+function charts(rowsIn, perSession, allRows){
+  const rows = mainRows(rowsIn);
+  const span = rows.length ? rows.at(-1).ts - rows[0].ts : 0;
+  const tfmt = x => new Date(x*1000).toLocaleTimeString([], span < 3600 ? {hour: '2-digit', minute: '2-digit', second: '2-digit'} : {hour: '2-digit', minute: '2-digit'});
+  const xLabel = perSession
+    ? (x, full) => { const t = Math.round(x); return full ? `turn ${t} · ${when(rows[t-1]?.ts)}` : `turn ${t}`; }
+    : (x, full) => full ? when(x) : tfmt(x);
+  const xOf = (r, i) => perSession ? i + 1 : r.ts;
+  const S1 = css('--s1'), BASE = css('--base'), FILL = css('--s1-fill');
+  const compactions = rows.map((r, i) => r.compaction ? {x: xOf(r, i)} : null).filter(Boolean);
+  const meta = r => [r.compaction ? 'compaction event' : '', r.restores ? `${r.restores} restored` : '', r.prefix_stable === 0 ? (r.client_prefix_stable === 0 ? 'prefix changed by client' : 'prefix changed by proxy') : ''].filter(Boolean).join(' · ');
+  lineChart($('#c-prompt'), {
+    series: [
+      {name: 'without proxy (billed + removed)', color: BASE, dash: true, points: rows.map((r, i) => ({x: xOf(r, i), y: r.baseline}))},
+      {name: 'billed through proxy', color: S1, fill: FILL, points: rows.map((r, i) => ({x: xOf(r, i), y: r.billed, meta: meta(r)}))},
+    ], xLabel, yFmt: fmtTok, markers: compactions,
+  });
+  let net = 0, gross = 0;
+  const crows = allRows || rows;
+  const cspan = crows.length ? crows.at(-1).ts - crows[0].ts : 0;
+  const cfmt = x => new Date(x*1000).toLocaleTimeString([], cspan < 3600 ? {hour: '2-digit', minute: '2-digit', second: '2-digit'} : {hour: '2-digit', minute: '2-digit'});
+  const cum = crows.map((r, i) => { net += r.net_saved; gross += r.gross_saved; return {x: allRows ? r.ts : xOf(r, i), net, gross, meta: allRows ? (r.session_id.slice(0, 8)) : ''}; });
+  lineChart($('#c-cum'), {
+    series: [
+      {name: 'gross saved', color: BASE, dash: true, points: cum.map(p => ({x: p.x, y: p.gross}))},
+      {name: 'net saved (after cache penalties)', color: S1, points: cum.map(p => ({x: p.x, y: p.net, meta: p.meta}))},
+    ], xLabel: allRows ? ((x, full) => full ? when(x) : cfmt(x)) : xLabel, yFmt: fmtUsd,
+  });
+  lineChart($('#c-cache'), {
+    series: [{name: 'cache hit ratio', color: S1, points: rows.map((r, i) => ({x: xOf(r, i), y: r.cache_hit, meta: meta(r)}))}],
+    xLabel, yFmt: v => (100*v).toFixed(0) + '%', yMax: 1, yMin: 0, markers: compactions,
+  });
+  lineChart($('#c-removed'), {
+    series: [{name: 'tokens removed per request', color: S1, fill: FILL, points: rows.map((r, i) => ({x: xOf(r, i), y: r.removed, meta: meta(r)}))}],
+    xLabel, yFmt: fmtTok, markers: compactions,
+  });
+}
+
+const chartCards = `
+<div class="grid">
+  <div class="card wide"><h2>Prompt size per request: what you paid vs. what you would have paid</h2>
+    <label class="sub" style="display:inline-flex;gap:6px;align-items:center;margin-bottom:6px"><input type="checkbox" id="hideSide" checked onchange="hideSide=this.checked;render()"> hide side requests under 5k tokens (title generation, sub-calls) and requests with no billed usage</label>
+    <div class="legend"><span><b class="dash" style="--c:var(--base)"></b>without proxy</span><span><b style="--c:var(--s1)"></b>billed through proxy</span><span><b class="dash" style="--c:var(--warn)"></b>compaction event (prefix rewritten once)</span></div>
+    <div class="chart" id="c-prompt"></div></div>
+  <div class="card"><h2>Cumulative savings</h2>
+    <div class="legend"><span><b class="dash" style="--c:var(--base)"></b>gross</span><span><b style="--c:var(--s1)"></b>net, after cache-bust penalties</span></div>
+    <div class="chart" id="c-cum"></div></div>
+  <div class="card"><h2>Prompt-cache hit ratio</h2>
+    <div class="legend"><span><b style="--c:var(--s1)"></b>share of prompt served from cache</span><span><b class="dash" style="--c:var(--warn)"></b>compaction</span></div>
+    <div class="chart" id="c-cache"></div></div>
+  <div class="card wide"><h2>Tokens removed per request</h2>
+    <div class="legend"><span><b style="--c:var(--s1)"></b>removed (estimate, anchored by count_tokens at compactions)</span></div>
+    <div class="chart" id="c-removed"></div></div>
+</div>`;
+
+function sessionsTable(sessions){
+  if (!sessions.length) return `<div class="card"><div class="empty">No sessions yet. Start Claude Code with <code>ANTHROPIC_BASE_URL=http://127.0.0.1:8787</code> or run <code>ctxproxy demo</code>.</div></div>`;
+  const rows = sessions.map(s => `<tr class="row" onclick="location.hash='session=${encodeURIComponent(s.session_id)}'">
+    <td><div class="name">${esc(s.project || (s.client || '').split(' ')[0] || 'session')}</div><div class="title" title="${esc(s.title || '')}">${esc((s.title || '').slice(0, 56))}${(s.title || '').length > 56 ? '…' : ''}</div><div class="title"><code>${esc(s.session_id.slice(0, 8))}</code> · ${esc(when(s.started_at))}</div></td><td>${esc(s.model || '')}</td>
+    <td class="n">${s.requests}</td><td class="n">${fmtTok(s.prompt_tokens)}</td><td class="n">${fmtTok(s.tokens_removed)}</td>
+    <td class="n">${s.savings_pct.toFixed(1)}%</td><td class="n">${pct(s.cache_hit_ratio)}</td>
+    <td class="n">${s.compactions} / ${s.restores || 0}</td><td class="n">${s.busts_ours} / ${s.busts_client}</td>
+    <td class="n ${s.net_saved >= 0 ? 'pos' : 'neg'}">${fmtUsd(s.net_saved)}</td><td class="n" title="${esc(when(s.last_seen))}">${ago(s.last_seen)}</td></tr>`).join('');
+  return `<div class="card wide"><h2>Sessions <span class="pill">${sessions.length}</span></h2><div class="tablewrap"><table>
+    <thead><tr><th>project · first prompt · session</th><th>model</th><th class="n">req</th><th class="n">billed</th><th class="n">removed</th><th class="n">saved</th><th class="n">cache hit</th><th class="n">compactions / restores</th><th class="n">busts ours / client</th><th class="n">net $</th><th class="n">last seen</th></tr></thead>
+    <tbody>${rows}</tbody></table></div><div class="note">Click a session to drill in. Busts "ours" are prompt-cache misses the proxy caused by rewriting the prefix; "client" are history rewrites by the coding tool itself (e.g. its own auto-compact).</div></div>`;
+}
+
+function evalsCard(ev){
+  if (!ev || !ev.results || !ev.results.length) return '';
+  const S1 = 'var(--s1)', S2 = 'var(--s2)';
+  const byScen = {};
+  for (const r of ev.results){ if (r.policy === 'passthrough') continue; (byScen[r.scenario] ||= []).push(r); }
+  const metric = (r, k) => k === 'compression' ? 100 * r.compression : k === 'needle_kept' ? 100 * r.needle_kept : 100 * r.distractor_elided;
+  const section = (title, k, note) => {
+    let html = `<div class="card"><h2>${title}</h2><div class="legend"><span><b class="box" style="--c:${S1}"></b>mask</span><span><b class="box" style="--c:${S2}"></b>relevance</span></div><div class="bars">`;
+    for (const [sc, rs] of Object.entries(byScen)){
+      html += `<div class="grp">${esc(sc)}</div>`;
+      for (const r of rs){ const v = metric(r, k); html += `<div class="lab">${esc(r.policy)}</div><div><div class="bar" style="--c:${r.policy === 'mask' ? S1 : S2};width:${Math.max(1, v)}%"><span class="val">${v.toFixed(0)}%</span></div></div>`; }
+    }
+    return html + `</div><div class="note">${note}</div></div>`;
+  };
+  return `<div class="grid">
+    ${section('Eval: final prompt size (lower is smaller)', 'compression', 'Compressed prompt as a share of the uncompressed one on the last turn of each scenario.')}
+    ${section('Eval: needed facts kept natively (higher is better)', 'needle_kept', 'Facts present when asked <em>without</em> relying on auto-restoration. With restoration every policy scores 100% recall.')}
+    ${section('Eval: never-needed files removed (higher is better)', 'distractor_elided', 'Files the agent read but no later turn ever referred to.')}
+  </div><div class="note">Source: <code>${esc(ev.file)}</code> · run <code>ctxproxy eval</code> to refresh.</div>`;
+}
+
+function sessionDetail(d, rows){
+  const s = d.summary;
+  const el = d.elisions.slice().reverse().slice(0, 60).map(e => `<tr><td><code>${e.ref}</code></td><td>${esc(e.tool_name || e.kind)}</td><td><code>${esc((e.path || '').slice(-48))}</code></td><td class="n">${fmtTok(e.est_tokens)}</td><td class="n">${e.score.toFixed(2)}</td><td class="why">${esc(e.reasons.join('; '))}</td><td class="n" title="${esc(when(e.created_at))}">${ago(e.created_at)}</td></tr>`).join('');
+  const rq = rows.slice().reverse().slice(0, 40).map((r, i) => `<tr><td class="n">${rows.length - i}</td><td title="${esc(when(r.ts))}">${ago(r.ts)}</td><td class="n">${fmtTok(r.baseline)}</td><td class="n">${fmtTok(r.billed)}</td><td class="n">${fmtTok(r.removed)}</td><td class="n">${pct(r.cache_hit)}</td><td class="n">${r.output_tokens}</td><td>${r.billed === 0 ? '<span class="neg">no usage returned</span> ' : ''}${r.compaction ? 'compaction' : ''}${r.restores ? ` +${r.restores} restored` : ''}</td><td>${r.prefix_stable === null ? 'first' : r.prefix_stable ? 'stable' : (r.client_prefix_stable === 0 ? 'bust (client)' : 'bust (proxy)')}</td><td class="n ${r.net_saved >= 0 ? 'pos' : 'neg'}">${fmtUsd(r.net_saved)}</td></tr>`).join('');
+  return `
+  <div class="crumb"><a href="#">← all sessions</a></div>
+  <h2 style="font-size:17px">${esc(s.project || 'Session')} <code style="font-size:14px">${esc(s.session_id.slice(0, 8))}</code> <span class="pill">${esc(s.client || '?')}</span> <span class="pill">${esc(s.model || '?')}</span> <span class="pill">policy ${esc(s.policy || '?')}</span> <span class="pill">started ${esc(when(s.started_at))}</span></h2>
+  ${s.title ? `<div class="sub" style="margin:-4px 0 14px">“${esc(s.title)}”</div>` : ''}
+  ${tiles(s)}
+  ${chartCards}
+  <div class="grid">
+    <div class="card wide"><h2>Requests <span class="pill">${rows.length}</span></h2><div class="tablewrap"><table>
+      <thead><tr><th class="n">#</th><th>when</th><th class="n">would-be prompt</th><th class="n">billed</th><th class="n">removed</th><th class="n">cache hit</th><th class="n">out</th><th>events</th><th>prefix</th><th class="n">net $</th></tr></thead><tbody>${rq || '<tr><td colspan=10 class="empty">none</td></tr>'}</tbody></table></div></div>
+    <div class="card wide"><h2>Elided blocks <span class="pill">${d.elisions.length}</span></h2><div class="tablewrap"><table>
+      <thead><tr><th>ref</th><th>tool</th><th>path</th><th class="n">~tokens</th><th class="n">score</th><th>why it went</th><th class="n">when</th></tr></thead><tbody>${el || '<tr><td colspan=7 class="empty">nothing elided yet (prompt still under the high-water mark)</td></tr>'}</tbody></table></div>
+      <div class="note">The agent can bring any of these back with the MCP tool <code>recall_context("ref")</code>; the proxy also restores one automatically when a new user message refers to it.</div></div>
+  </div>`;
+}
+
+function render(){
+  const app = $('#app');
+  if (state.session && state.detail && !state.detail.error){
+    app.innerHTML = sessionDetail(state.detail, state.timeline);
+    $('#hideSide').checked = hideSide;
+    charts(state.timeline, true);
+    return;
+  }
+  const t = state.stats.totals;
+  const latest = state.stats.sessions[0];
+  const latestRows = latest ? state.timeline.filter(r => r.session_id === latest.session_id) : [];
+  const cards = latest ? chartCards.replace('what you would have paid</h2>', `what you would have paid <span class="pill">latest: ${esc(latest.project || latest.session_id.slice(0, 8))}</span></h2>`)
+                                   .replace('<h2>Cumulative savings</h2>', '<h2>Cumulative savings <span class="pill">all sessions</span></h2>')
+                                   .replace('<h2>Prompt-cache hit ratio</h2>', '<h2>Prompt-cache hit ratio <span class="pill">latest session</span></h2>')
+                                   .replace('<h2>Tokens removed per request</h2>', '<h2>Tokens removed per request <span class="pill">latest session</span></h2>') : '';
+  app.innerHTML = (t.requests ? tiles(t, [['Sessions', String(state.stats.sessions.length), 'newest first below']]) + cards : '')
+    + sessionsTable(state.stats.sessions) + '<div style="height:12px"></div>' + evalsCard(state.evals);
+  if (t.requests){ $('#hideSide').checked = hideSide; charts(latestRows, true, state.timeline); }
+}
+
+window.addEventListener('hashchange', load);
+window.addEventListener('resize', () => state.stats && render());
+load();
+setInterval(load, 5000);
+</script>
+</body>
+</html>
