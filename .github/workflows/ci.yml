@@ -22,6 +22,7 @@ jobs:
       - name: Verify installed commands outside the checkout
         run: |
           cd "$RUNNER_TEMP"
+          ctxproxy mcp-check
           ctxproxy demo
           ctxproxy eval --scenarios small --out smoke.json
           python -c 'import json; rows=json.load(open("smoke.json")); assert len(rows)==3 and all(r["valid"] for r in rows)'

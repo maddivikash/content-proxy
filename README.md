@@ -1,4 +1,6 @@
-# ctxproxy — context-management proxy for agentic coding tools
+# ctxproxy — local MCP server and context proxy for coding agents
+
+[Set up MCP for Codex, Gemini CLI, Claude and editors](#mcp-quick-start-for-coding-agents) · [Run the Anthropic proxy](#http-proxy-quick-start)
 
 A drop-in HTTP proxy between your coding agent (Claude Code, or anything that
 speaks the Anthropic Messages API) and the model. It intercepts every request,
@@ -30,7 +32,93 @@ after the fact it needed has been dropped. The offline harness compares prompt s
 | Put needed material at the edges | Auto-restored content is appended at the tail of the newest message, never in the middle | "Lost in the Middle" |
 | Measure honestly | Savings are computed from the provider's billed `usage`, priced at the session's blended cached/uncached rate, minus penalties; `count_tokens` anchors estimates at compaction events | Anthropic pricing docs |
 
-## Quick start
+## MCP quick start for coding agents
+
+Use **one local stdio server** with Codex, Gemini CLI, Claude Code, Claude Desktop, Cursor, VS Code Copilot or OpenCode. Each client starts its own process. No API key, background proxy or listening port is required for the two local tools.
+
+| Command | Tools | When to use it |
+|---|---|---|
+| `ctxproxy-mcp` or `ctxproxy mcp --standalone` | `compress_context`, `recall_excerpt` | Extract relevant lines from supplied text and recover the original in pages. |
+| `ctxproxy mcp` | Both local tools plus `recall_context`, `list_elided`, `session_savings`, `explain_compression` | Also inspect sessions from a running `ctxproxy serve` instance. Only enable this for trusted clients. |
+
+**MCP is tool-driven.** An agent must call the tools. Sending text already in the conversation cannot reclaim tokens already billed and can add cost. Only the HTTP proxy automatically rewrites Anthropic Messages requests. Installing MCP does not reroute OpenAI Responses or Gemini API traffic.
+
+### Install and verify
+
+With Python 3.11+ and Git, run the following in a terminal on macOS or Linux. Use a stable installation path so the client can find the executable after a restart.
+
+```bash
+python3 -m venv "$HOME/.venvs/ctxproxy"
+. "$HOME/.venvs/ctxproxy/bin/activate"
+python -m pip install "git+https://github.com/maddivikash/content-proxy.git@main"
+ctxproxy mcp-check
+MCP_BIN="$(command -v ctxproxy-mcp)"
+echo "$MCP_BIN"
+```
+
+On Windows, use `py -m venv .venv`, activate with `.venv\Scripts\Activate.ps1`, then run the same pip install and check. Find the executable with `(Get-Command ctxproxy-mcp).Source`. For reproducible installs, replace `main` with a reviewed full commit SHA.
+
+The check starts the installed server, negotiates MCP, lists tools, extracts a known error and verifies exact recall. Running `ctxproxy-mcp` directly waits for protocol input. That is normal.
+
+### Choose your client
+
+Run only the matching command below in the activated shell. In PowerShell, set `$MCP_BIN = (Get-Command ctxproxy-mcp).Source` first.
+
+```bash
+# Codex CLI
+codex mcp add ctxproxy -- "$MCP_BIN"
+codex mcp get ctxproxy
+
+# Gemini CLI
+gemini mcp add ctxproxy "$MCP_BIN"
+gemini mcp list
+
+# Claude Code
+claude mcp add --scope user --transport stdio ctxproxy -- "$MCP_BIN"
+claude mcp get ctxproxy
+```
+
+For [Cursor](https://cursor.com/docs/context/mcp) or [Claude Desktop](https://modelcontextprotocol.io/docs/develop/connect-local-servers), merge this entry into the client's MCP JSON settings. Replace the example path with the full path printed above. Use forward slashes or double backslashes on Windows.
+
+```json
+{
+  "mcpServers": {
+    "ctxproxy": { "command": "/absolute/path/to/ctxproxy-mcp", "args": [] }
+  }
+}
+```
+
+For [VS Code with Copilot](https://code.visualstudio.com/docs/agents/reference/mcp-configuration), use the user MCP configuration or `.vscode/mcp.json`. Keep machine-specific paths out of shared repositories.
+
+```json
+{
+  "servers": {
+    "ctxproxy": { "type": "stdio", "command": "/absolute/path/to/ctxproxy-mcp", "args": [] }
+  }
+}
+```
+
+For [OpenCode](https://opencode.ai/docs/mcp-servers/), merge this into `opencode.json`.
+
+```json
+{
+  "mcp": {
+    "ctxproxy": { "type": "local", "command": ["/absolute/path/to/ctxproxy-mcp"] }
+  }
+}
+```
+
+Restart the client or reload its MCP servers. Try this prompt with a synthetic log.
+
+> Call compress_context on 100 lines of “build ok”, one line of “ERROR missing_widget”, then 100 more lines of “build ok”. Use query “missing_widget” and max_chars 350. Show the excerpt, then call recall_excerpt with the returned ref and offset 0 to check the original.
+
+The excerpt is a deterministic selection of text in source order. It can omit important information. Follow `next_offset` until it is null to reconstruct the original. Limits are 1,000,000 input characters, 1,000 query characters and 256–32,000 excerpt characters. The oldest entries expire when the process exceeds 32 items or 4 million characters. Local references expire on restart and cannot be shared across clients. The tools never open paths supplied as text. Your client or model provider may still record tool arguments and results.
+
+To enable proxy tools instead, register the absolute path to `ctxproxy` with argument `mcp` in place of `ctxproxy-mcp`. Start `ctxproxy serve` separately. Set `CTXPROXY_URL` in the MCP server environment if the proxy uses a different address from `http://127.0.0.1:8787`. Use `recall_context` for proxy references and `recall_excerpt` for temporary local references. Avoid registering both modes under the same name.
+
+Client references include [Codex MCP](https://developers.openai.com/codex/mcp/), [Gemini CLI MCP](https://geminicli.com/docs/tools/mcp-server/) and [Claude Code MCP](https://code.claude.com/docs/en/mcp).
+
+## HTTP proxy quick start
 
 ```bash
 git clone https://github.com/maddivikash/content-proxy.git
@@ -47,7 +135,7 @@ Wire it into Claude Code:
 ```bash
 ctxproxy serve                                   # terminal 1, keep running
 export ANTHROPIC_BASE_URL=http://127.0.0.1:8787  # terminal 2, then run `claude`
-claude mcp add ctxproxy -- ctxproxy mcp          # recall + savings tools for the agent
+claude mcp add ctxproxy -- "$(command -v ctxproxy)" mcp          # recall + savings tools for the agent
 ```
 
 Live savings in the Claude Code status bar (`~/.claude/settings.json`):

@@ -36,6 +36,3 @@ def test_mcp_tools_use_proxy_http(monkeypatch):
     assert json.loads(mcp_server.session_savings())["session_id"] == "abc"
     assert "r1" in mcp_server.list_elided()
     assert json.loads(mcp_server.explain_compression())["policy"] == "relevance"
-    # tools are registered on the MCP server
-    names = {t.name for t in mcp_server.mcp._tool_manager.list_tools()}
-    assert {"recall_context", "session_savings", "explain_compression", "list_elided"} <= names

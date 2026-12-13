@@ -108,9 +108,18 @@ def cmd_statusline(_: argparse.Namespace) -> None:
     print(statusline(summary))
 
 
-def cmd_mcp(_: argparse.Namespace) -> None:
-    from .mcp_server import main as mcp_main
-    mcp_main()
+def cmd_mcp(a: argparse.Namespace) -> None:
+    from .mcp_server import main as mcp_main, standalone
+    if a.standalone:
+        standalone()
+    else:
+        mcp_main()
+
+
+def cmd_mcp_check(_: argparse.Namespace) -> None:
+    import asyncio
+    from .mcp_check import check
+    asyncio.run(check())
 
 
 def cmd_eval(a: argparse.Namespace) -> None:
@@ -157,7 +166,10 @@ def main(argv: list[str] | None = None) -> None:
     sp = sub.add_parser("label", help="set a session's project and/or title by hand"); sp.add_argument("session", help="id prefix or 'latest'"); sp.add_argument("--project"); sp.add_argument("--title"); sp.set_defaults(fn=cmd_label)
     sp = sub.add_parser("report", help="write the HTML dashboard to a file"); sp.add_argument("--out", default="ctxproxy-report.html"); sp.set_defaults(fn=cmd_report)
     sp = sub.add_parser("statusline", help="one-line summary for the Claude Code status bar"); sp.set_defaults(fn=cmd_statusline)
-    sp = sub.add_parser("mcp", help="run the MCP server (stdio)"); sp.set_defaults(fn=cmd_mcp)
+    sp = sub.add_parser("mcp", help="run the MCP server (stdio)")
+    sp.add_argument("--standalone", action="store_true", help="only local text tools, no proxy access")
+    sp.set_defaults(fn=cmd_mcp)
+    sub.add_parser("mcp-check", help="verify the installed local MCP server").set_defaults(fn=cmd_mcp_check)
     sp = sub.add_parser("eval", help="run the evaluation harness"); sp.add_argument("--policy", action="append", help="policy to evaluate (repeatable; default all)")
     sp.add_argument("--scenarios", default="all"); sp.add_argument("--judge", action="store_true", help="also ask a real model the needle questions (needs API key)")
     sp.add_argument("--high", type=int, default=24_000, help="compact when estimated prompt exceeds this")
