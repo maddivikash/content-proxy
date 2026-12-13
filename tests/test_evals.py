@@ -1,6 +1,6 @@
 """The harness itself must be trustworthy: passthrough is a clean control."""
-from evals.harness import evaluate, structurally_valid
-from evals.scenarios import SCENARIOS
+from ctxproxy.evals.harness import evaluate, structurally_valid
+from ctxproxy.evals.scenarios import SCENARIOS
 
 
 def test_passthrough_is_a_clean_control():

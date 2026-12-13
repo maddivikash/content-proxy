@@ -162,3 +162,52 @@ def test_side_requests_do_not_count_as_client_rewrites():
     res_main = eng.compress("s", body(main + [{"role": "assistant", "content": [{"type": "text", "text": "ok"}]},
                                             {"role": "user", "content": "next"}]))
     assert res_main.client_prefix_stable is True
+
+
+def test_refs_are_scoped_and_repeatable_after_restart():
+    payload = body(conversation(12))
+    eng = _engine()
+    first = eng.compress("one", payload).applied[0]
+    second = eng.compress("two", payload).applied[0]
+    assert first.ref != second.ref
+    assert eng.recall("two", first.ref) is None
+    assert eng.recall("unknown", first.ref) is None
+    assert _engine().compress("one", payload).applied[0].ref == first.ref
+
+
+def test_tool_exclusions_and_mixed_content_survive_compaction():
+    msgs = conversation(12)
+    msgs[1]["content"][1]["name"] = "Keep"
+    result = msgs[6]["content"][0]
+    result["content"] = [{"type": "text", "text": result["content"]}, {"type": "image", "source": {}}]
+    eng = CompressionEngine(TokenEstimator(), high_water=1000, low_water=500, keep_tail=2,
+                            exclude_tools=frozenset({"Keep"}))
+    res = eng.compress("s", body(msgs))
+    assert res.applied
+    assert res.body["messages"][:7] == msgs[:7]
+
+
+def test_rewritten_history_reprotects_tail():
+    eng = _engine(policy="mask")
+    msgs = conversation(12)
+    assert eng.compress("s", body(msgs)).applied
+    assert eng.compress("s", body(msgs[:4])).body["messages"] == msgs[:4]
+
+
+def test_skip_unprofitable_stubs_and_unrewritable_plain_strings():
+    from helpers import read_turn
+    msgs = read_turn(1, "x", "a" * 230) + [{"role": "assistant", "content": "b" * 2000}]
+    res = _engine(high=100, low=50, tail=0).compress("s", body(msgs))
+    assert not res.applied and res.est_before == res.est_after
+
+
+def test_forward_reference_strength_counts_only_later_messages():
+    from ctxproxy.compress.model import Block
+    from ctxproxy.compress.relevance import score_blocks
+
+    blocks = [
+        Block(i, 0, "user", "tool_result", {}, "", str(j), idents=idents)
+        for j, (i, idents) in enumerate([(0, {"a", "b"}), (0, {"a"}), (1, {"b"}), (2, {"b"})])
+    ]
+    scores = score_blocks(blocks, set())
+    assert [round(s.score, 5) for s in scores] == [0.2125, 0.1, 0.3125, 0.3]

@@ -136,3 +136,21 @@ Documents what fills Claude Code's context window automatically (system prompt, 
 - **Counteract positional bias when reassembling compressed context** — place the highest-relevance retained material at the start or end of the prompt, since mid-context placement measurably degrades model performance regardless of how well the content was selected (5).
 - **Isolate heavy sub-tasks (e.g., large repo search) behind a summarizing sub-agent boundary** so only a condensed result (roughly 1,000–2,000 tokens) re-enters the main context, rather than letting raw tool output accumulate in the primary thread (8, 4).
 - **Measure savings honestly, per completed task and net of what the client would already do** — report cache-hit-token ratio and cost/tokens-per-solved-task (or per-100-turn eval) rather than per-request token deltas, and separate the proxy's contribution from the agent's own auto-compact/context-editing behavior to avoid double-counting (10, 9, 12, 7).
+
+## From research to regression tests
+
+| Evidence | Implementation and check |
+| --- | --- |
+| [The Complexity Trap](https://arxiv.org/abs/2508.21433) compares observation masking and summarization on agent tasks. | Keep the inexpensive oldest-first mask as a baseline. Run each policy on the same five histories, including repeated reads. |
+| [MemGPT](https://arxiv.org/abs/2310.08560) explores moving context between memory tiers. | Store originals behind stable references. Test two sessions with the same history, a fresh engine, and ambiguous numeric references from older ledgers. |
+| [Lost in the Middle](https://arxiv.org/abs/2307.03172) reports sensitivity to where information appears in long inputs. | Preserve recent turns and append relevant recalled text to the current question. Test prefix stability and the exact restored value on later turns. |
+
+[Claude context editing](https://platform.claude.com/docs/en/build-with-claude/context-editing) supports retaining named tools. [OpenCode DCP](https://github.com/p4r4d0xb0x/opencode-dcp) also exposes protected tools. In ctxproxy, set `CTXPROXY_EXCLUDE_TOOLS` to preserve selected results in place. These are design comparisons, with no implication that either project runs ctxproxy.
+
+The offline harness checks whether a requested literal remains in the prompt. It cannot tell whether a model uses that fact correctly. Use held-out coding tasks and provider usage records before drawing conclusions about accuracy or actual bills.
+
+### Offline check on Python 3.14.6
+
+The [five-scenario run](../evals/results/baseline-2026-12-13.json) used the default 24k/16k evaluation thresholds. All 15 rows passed structural validation. In the long scenario, relevance kept 31.2% of the original estimated tokens, with 5 of 8 requested facts present natively and all 8 present after restoration. Masking used a slightly smaller prompt but changed the prefix 14 times versus 12 for relevance. The small scenario stayed below the trigger for every policy.
+
+Run `python benchmarks/relevance.py` against each installed revision to isolate scoring on 600 blocks with overlapping identifiers. A local run measured about 172 MB of peak traced allocations at commit `0818092` and 1 MB with the last-occurrence index. Both score sums were 359.7. This measures Python allocations during scoring only. It excludes block construction, proxy state, SQLite and network activity.

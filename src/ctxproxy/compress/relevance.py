@@ -35,12 +35,11 @@ def score_blocks(blocks: list[Block], last_user_idents: set[str]) -> list[Scored
     for b in blocks:
         df.update(b.idents)
 
-    # identifiers mentioned at or after each message index (suffix union)
-    suffix: list[set[str]] = [set() for _ in range(n_msgs + 1)]
+    # One index per identifier instead of copying every suffix of the history.
+    last_seen: dict[str, int] = {}
     for b in blocks:
-        suffix[b.msg_index] |= b.idents
-    for i in range(n_msgs - 1, -1, -1):
-        suffix[i] |= suffix[i + 1]
+        for ident in b.idents:
+            last_seen[ident] = max(b.msg_index, last_seen.get(ident, -1))
 
     newest_for_path: dict[str, int] = {}
     for b in blocks:
@@ -56,8 +55,7 @@ def score_blocks(blocks: list[Block], last_user_idents: set[str]) -> list[Scored
     for b in blocks:
         reasons: list[str] = []
         recency = (b.msg_index + 1) / n_msgs
-        later = suffix[b.msg_index + 1] if b.msg_index + 1 < len(suffix) else set()
-        refs = b.idents & later
+        refs = {i for i in b.idents if last_seen[i] > b.msg_index}
         ref_strength = strength(refs)
         q_strength = strength(b.idents & last_user_idents)
         score = 0.30 * recency + 0.45 * min(1.0, ref_strength / 2.0) + 0.25 * min(1.0, q_strength)

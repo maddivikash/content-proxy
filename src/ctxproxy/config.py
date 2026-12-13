@@ -21,6 +21,9 @@ class Settings:
     # stays byte-identical and the provider prompt cache keeps hitting.
     high_water: int = field(default_factory=lambda: int(_env("HIGH_WATER", "60000")))
     low_water: int = field(default_factory=lambda: int(_env("LOW_WATER", "40000")))
+    exclude_tools: frozenset[str] = field(default_factory=lambda: frozenset(
+        name.strip() for name in _env("EXCLUDE_TOOLS", "").split(",") if name.strip()
+    ))
     keep_tail: int = field(default_factory=lambda: int(_env("KEEP_TAIL", "8")))
     db_path: Path = field(default_factory=lambda: Path(os.path.expanduser(_env("DB", "~/.ctxproxy/ledger.db"))))
     exact_counting: bool = field(default_factory=lambda: _env("EXACT_COUNTING", "1") == "1")
@@ -30,6 +33,8 @@ class Settings:
     record_dir: Path | None = field(default_factory=lambda: Path(os.path.expanduser(_env("RECORD", ""))) if _env("RECORD", "") else None)
 
     def __post_init__(self) -> None:
+        if self.low_water < 0 or self.keep_tail < 0:
+            raise ValueError("CTXPROXY_LOW_WATER and CTXPROXY_KEEP_TAIL must be nonnegative")
         if self.low_water >= self.high_water:
             raise ValueError("CTXPROXY_LOW_WATER must be below CTXPROXY_HIGH_WATER")
         self.db_path.parent.mkdir(parents=True, exist_ok=True)

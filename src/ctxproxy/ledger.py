@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS elisions (
   est_tokens INTEGER, chars INTEGER, score REAL, reasons TEXT, stub TEXT, original TEXT,
   created_at REAL, PRIMARY KEY (session_id, ref)
 );
+CREATE INDEX IF NOT EXISTS elisions_ref ON elisions(ref);
 CREATE TABLE IF NOT EXISTS calibration (model TEXT PRIMARY KEY, chars_per_token REAL, updated_at REAL);
 """
 
@@ -167,10 +168,14 @@ class Ledger:
 
     def forget(self, prefix: str) -> int:
         """Delete every session whose id starts with `prefix`. Returns sessions removed."""
-        ids = [r["id"] for r in self._conn.execute("SELECT id FROM sessions WHERE id LIKE ?", (prefix + "%",))]
-        ids += [r["session_id"] for r in self._conn.execute(
-            "SELECT DISTINCT session_id FROM requests WHERE session_id LIKE ? AND session_id NOT IN (SELECT id FROM sessions)", (prefix + "%",))]
+        if not prefix:
+            raise ValueError("session prefix cannot be empty")
         with self._lock, self._conn:
+            ids = [r[0] for r in self._conn.execute(
+                "SELECT id FROM sessions WHERE instr(id, ?1)=1 "
+                "UNION SELECT session_id FROM requests WHERE instr(session_id, ?1)=1 "
+                "UNION SELECT session_id FROM elisions WHERE instr(session_id, ?1)=1", (prefix,)
+            )]
             for sid in ids:
                 self._conn.execute("DELETE FROM requests WHERE session_id=?", (sid,))
                 self._conn.execute("DELETE FROM elisions WHERE session_id=?", (sid,))
@@ -188,22 +193,33 @@ class Ledger:
 
     def merge(self, src_prefix: str, dst: str) -> int:
         """Re-attribute sessions matching `src_prefix` to session `dst`."""
-        ids = [r["session_id"] for r in self._conn.execute(
-            "SELECT DISTINCT session_id FROM requests WHERE session_id LIKE ? AND session_id != ?", (src_prefix + "%", dst))]
+        if not src_prefix or not dst:
+            raise ValueError("source prefix and destination cannot be empty")
         with self._lock, self._conn:
+            ids = [r[0] for r in self._conn.execute(
+                "SELECT DISTINCT session_id FROM requests WHERE instr(session_id, ?)=1 AND session_id != ?",
+                (src_prefix, dst))]
+            if not ids:
+                return 0
+            self._conn.execute("INSERT OR IGNORE INTO sessions(id) VALUES(?)", (dst,))
             for sid in ids:
                 self._conn.execute("UPDATE requests SET session_id=? WHERE session_id=?", (dst, sid))
-                self._conn.execute("UPDATE OR IGNORE elisions SET session_id=? WHERE session_id=?", (dst, sid))
-                self._conn.execute("DELETE FROM elisions WHERE session_id=?", (sid,))
+                # Legacy numeric refs can overlap. Roll back instead of losing originals.
+                self._conn.execute("UPDATE elisions SET session_id=? WHERE session_id=?", (dst, sid))
                 self._conn.execute("DELETE FROM sessions WHERE id=?", (sid,))
             self._conn.execute(
-                "UPDATE sessions SET started_at=(SELECT MIN(ts) FROM requests WHERE session_id=?) WHERE id=?", (dst, dst))
+                "UPDATE sessions SET started_at=(SELECT MIN(ts) FROM requests WHERE session_id=?1), "
+                "last_seen=(SELECT MAX(ts) FROM requests WHERE session_id=?1) WHERE id=?1", (dst,))
         return len(ids)
 
     # ----------------------------------------------------------------- reads
     def recall(self, ref: str, session_id: str | None = None) -> dict[str, Any] | None:
-        q = "SELECT * FROM elisions WHERE ref=?" + (" AND session_id=?" if session_id else "") + " ORDER BY created_at DESC LIMIT 1"
-        row = self._conn.execute(q, (ref, session_id) if session_id else (ref,)).fetchone()
+        if session_id:
+            row = self._conn.execute("SELECT * FROM elisions WHERE ref=? AND session_id=?",
+                                     (ref, session_id)).fetchone()
+        else:
+            rows = self._conn.execute("SELECT * FROM elisions WHERE ref=? LIMIT 2", (ref,)).fetchall()
+            row = rows[0] if len(rows) == 1 else None
         if not row:
             return None
         d = dict(row)

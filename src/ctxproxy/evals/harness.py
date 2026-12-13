@@ -24,22 +24,20 @@ from __future__ import annotations
 
 import json
 import statistics
-import sys
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from rich.console import Console  # noqa: E402
-from rich.table import Table  # noqa: E402
+from rich.console import Console
+from rich.table import Table
 
-from ctxproxy.compress import CompressionEngine  # noqa: E402
-from ctxproxy.compress.policies import POLICIES  # noqa: E402
-from ctxproxy.tokens import TokenEstimator, text_of  # noqa: E402
+from ctxproxy.compress import CompressionEngine
+from ctxproxy.compress.policies import POLICIES
+from ctxproxy.tokens import TokenEstimator, text_of
 
-from .scenarios import SCENARIOS, Scenario  # noqa: E402
+from .scenarios import SCENARIOS, Scenario
 
 
 @dataclass
@@ -199,7 +197,7 @@ def run_cli(a: Any) -> None:
     results = run(policies, names, judge=a.judge, high_water=a.high, low_water=a.low)
     print_results(results)
     print(f"band: compact when > {a.high:,} tokens, down to {a.low:,}")
-    out = Path(a.out) if a.out else Path(__file__).parent / "results" / f"eval-{int(time.time())}.json"
+    out = Path(a.out) if a.out else Path.home() / ".ctxproxy" / "evals" / f"eval-{int(time.time())}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps([asdict(r) for r in results], indent=1))
     print(f"results → {out}")

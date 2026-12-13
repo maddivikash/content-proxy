@@ -13,6 +13,7 @@ import json
 import logging
 import re
 import time
+import tempfile
 from pathlib import Path
 from typing import Any, AsyncIterator
 
@@ -38,15 +39,15 @@ _AUTH_HEADERS = ("x-api-key", "authorization", "anthropic-version", "anthropic-b
 
 
 class ProxyApp:
-    def __init__(self, settings: Settings | None = None) -> None:
+    def __init__(self, settings: Settings | None = None, *, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self.settings = settings or Settings()
         self.ledger = Ledger(self.settings.db_path)
         self.estimator = TokenEstimator(self.ledger.load_calibration())
         self.engine = CompressionEngine(
             self.estimator, self.settings.policy, self.settings.high_water,
-            self.settings.low_water, self.settings.keep_tail,
+            self.settings.low_water, self.settings.keep_tail, exclude_tools=self.settings.exclude_tools,
         )
-        self.client = httpx.AsyncClient(base_url=self.settings.upstream, timeout=httpx.Timeout(600.0, connect=15.0))
+        self.client = httpx.AsyncClient(transport=transport, base_url=self.settings.upstream, timeout=httpx.Timeout(600.0, connect=15.0))
         self.exact_scale: dict[str, float] = {}     # session -> exact/estimated ratio for removed tokens
         self.app = Starlette(
             routes=[
@@ -111,7 +112,13 @@ class ProxyApp:
 
     async def timeline(self, request: Request) -> Response:
         sid = request.query_params.get("session") or None
-        limit = min(5000, int(request.query_params.get("limit", "3000")))
+        try:
+            limit = int(request.query_params.get("limit", "3000"))
+            if limit < 1:
+                raise ValueError
+        except ValueError:
+            return JSONResponse({"error": "limit must be a positive integer"}, status_code=400)
+        limit = min(limit, 5000)
         return JSONResponse({"rows": self.ledger.timeline(sid, limit)})
 
     async def evals(self, _: Request) -> Response:
@@ -138,23 +145,31 @@ class ProxyApp:
     async def passthrough(self, request: Request) -> Response:
         body = await request.body()
         up = await self.client.request(request.method, "/" + request.path_params["path"],
-                                       content=body, headers=_fwd_headers(request), params=request.query_params)
+                                       content=body, headers=_fwd_headers(request), params=request.query_params.multi_items())
         return Response(up.content, status_code=up.status_code, headers=_resp_headers(up))
 
     async def messages(self, request: Request) -> Response:
         raw = await request.body()
+        params = request.query_params.multi_items()
         t_start = time.perf_counter()
         try:
             body = json.loads(raw)
-            assert isinstance(body, dict) and isinstance(body.get("messages"), list)
-        except Exception:
-            up = await self.client.post("/v1/messages", content=raw, headers=_fwd_headers(request))
+        except (ValueError, RecursionError):
+            body = None
+        if (not isinstance(body, dict) or not isinstance(body.get("messages"), list)
+                or not all(isinstance(m, dict) and isinstance(m.get("content"), (str, list))
+                           for m in body["messages"])):
+            up = await self.client.post("/v1/messages", params=params, content=raw, headers=_fwd_headers(request))
             return Response(up.content, status_code=up.status_code, headers=_resp_headers(up))
 
         session_id = _session_id(request, body)
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", session_id):
+            session_id = "sid-" + hashlib.sha256(session_id.encode("utf-8", "surrogatepass")).hexdigest()[:24]
         project, title = labels(session_id, body)
         if self.settings.record_dir:
-            (self.settings.record_dir / f"{session_id[:8]}-{int(time.time()*1000)}.json").write_bytes(raw)
+            with tempfile.NamedTemporaryFile(dir=self.settings.record_dir, prefix=session_id[:8] + "-",
+                                             suffix=".json", delete=False) as recording:
+                recording.write(raw)
         client_name = (request.headers.get("user-agent") or "")[:80]
         model = body.get("model")
         stream = bool(body.get("stream"))
@@ -204,7 +219,7 @@ class ProxyApp:
             )
 
         if not stream:
-            up = await self.client.post("/v1/messages", content=out_bytes, headers=headers)
+            up = await self.client.post("/v1/messages", params=params, content=out_bytes, headers=headers)
             usage = Usage()
             try:
                 usage = Usage.from_api(up.json().get("usage"))
@@ -216,7 +231,7 @@ class ProxyApp:
         # Streaming: open upstream inside the generator so the connection lives
         # exactly as long as the client is reading. Bytes pass through untouched;
         # we only *observe* SSE events to pick up usage.
-        req = self.client.build_request("POST", "/v1/messages", content=out_bytes, headers=headers)
+        req = self.client.build_request("POST", "/v1/messages", params=params, content=out_bytes, headers=headers)
         up = await self.client.send(req, stream=True)
         if up.status_code != 200:
             content = await up.aread()
@@ -228,7 +243,7 @@ class ProxyApp:
             usage = Usage()
             buf = b""
             try:
-                async for chunk in up.aiter_raw():
+                async for chunk in up.aiter_bytes():
                     yield chunk
                     buf += chunk
                     while b"\n" in buf:
@@ -268,7 +283,7 @@ class ProxyApp:
 
         async def count(b: dict[str, Any]) -> int:
             payload = {k: b[k] for k in keys if k in b}
-            r = await self.client.post("/v1/messages/count_tokens", json=payload, headers=headers, timeout=20.0)
+            r = await self.client.post("/v1/messages/count_tokens", json=payload, params=request.query_params.multi_items(), headers=headers, timeout=20.0)
             r.raise_for_status()
             return int(r.json()["input_tokens"])
 
@@ -287,6 +302,8 @@ def _observe_sse_line(line: bytes, usage: Usage) -> None:
         ev = json.loads(line[5:].strip())
     except Exception:  # noqa: BLE001
         return
+    if not isinstance(ev, dict):
+        return
     t = ev.get("type")
     if t == "message_start":
         usage.merge(Usage.from_api((ev.get("message") or {}).get("usage")))
@@ -295,7 +312,9 @@ def _observe_sse_line(line: bytes, usage: Usage) -> None:
 
 
 def _fwd_headers(request: Request) -> dict[str, str]:
-    return {k: v for k, v in request.headers.items() if k.lower() not in _HOP_HEADERS}
+    headers = {k: v for k, v in request.headers.items() if k.lower() not in _HOP_HEADERS | {"x-ctxproxy-session"}}
+    headers["accept-encoding"] = "identity"
+    return headers
 
 
 def _resp_headers(up: httpx.Response) -> dict[str, str]:
@@ -316,7 +335,10 @@ def _session_id(request: Request, body: dict[str, Any]) -> str:
         v = request.headers.get(h)
         if v:
             return v
-    uid = ((body.get("metadata") or {}).get("user_id")) or ""
+    metadata = body.get("metadata")
+    uid = metadata.get("user_id") if isinstance(metadata, dict) else ""
+    if not isinstance(uid, str):
+        uid = ""
     if uid.startswith("{"):
         try:
             sid = json.loads(uid).get("session_id")

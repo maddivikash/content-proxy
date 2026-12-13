@@ -58,7 +58,17 @@ class Block:
     def elidable(self) -> bool:
         # We never rewrite the human's own words, tool_use calls (the model
         # must see what it asked for), or thinking blocks (opaque).
-        return self.kind in ("tool_result",) or (self.kind == "text" and self.role == "assistant")
+        if self.kind == "tool_result":
+            payload = self.content.get("content")
+            # A text stub cannot faithfully represent images, documents or nested cache markers.
+            return isinstance(payload, str) or (
+                isinstance(payload, list) and all(
+                    isinstance(item, dict) and item.get("type") == "text"
+                    and set(item) <= {"type", "text"} for item in payload
+                )
+            )
+        return (self.kind == "text" and self.role == "assistant"
+                and isinstance(self.content, dict) and not self.content.get("citations"))
 
 
 def iter_blocks(messages: list[dict[str, Any]]) -> Iterator[Block]:

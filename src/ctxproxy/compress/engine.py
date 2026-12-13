@@ -17,6 +17,7 @@ message count and roles are unchanged, cache_control markers are preserved.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import re
 import time
@@ -59,7 +60,6 @@ class SessionState:
     policy_name: str
     elisions: dict[str, Elision] = field(default_factory=dict)   # fp -> Elision
     by_ref: dict[str, Elision] = field(default_factory=dict)
-    next_ref: int = 1
     compactions: int = 0
     injections: dict[str, list[str]] = field(default_factory=dict)   # user-msg fp -> restored refs
     restores: int = 0
@@ -104,6 +104,7 @@ class CompressionEngine:
         low_water: int = 40_000,
         keep_tail: int = 8,
         max_restores: int = 2,
+        exclude_tools: frozenset[str] = frozenset(),
     ) -> None:
         self.estimator = estimator
         self.policy: Policy = get_policy(policy) if isinstance(policy, str) else policy
@@ -111,6 +112,7 @@ class CompressionEngine:
         self.low_water = low_water
         self.keep_tail = keep_tail
         self.max_restores = max_restores
+        self.exclude_tools = exclude_tools
         self.sessions: dict[str, SessionState] = {}
 
     # ------------------------------------------------------------------ public
@@ -132,7 +134,8 @@ class CompressionEngine:
         original_fps = [_msg_fp(m) for m in messages]
 
         # 1) frozen elisions (same block -> same stub, so the prefix is stable)
-        applied = [st.elisions[b.fp] for b in blocks if b.fp in st.elisions]
+        protected = self._protected(blocks, len(messages))
+        applied = [st.elisions[b.fp] for b in blocks if b.fp in st.elisions and b.fp not in protected]
         est_stable = est_before - sum(e.est_tokens for e in applied)
 
         # 2) compaction event: recompute the *whole* elision set with hindsight.
@@ -143,7 +146,6 @@ class CompressionEngine:
         compaction = False
         if est_stable > self.high_water and messages:
             to_free = est_before - self.low_water
-            protected = self._protected(blocks, len(messages))
             last_user = _last_user_text(messages)
             cands = build_candidates(
                 blocks, identifiers(last_user), protected,
@@ -153,7 +155,9 @@ class CompressionEngine:
             for c in self.policy.choose(cands, to_free):
                 e = st.elisions.get(c.block.fp)
                 if e is None:
-                    e = self._make_elision(st, c)
+                    e = self._make_elision(st, c, model)
+                    if e.est_tokens <= 0:
+                        continue
                     st.by_ref[e.ref] = e
                     new.append(e)
                 else:
@@ -224,33 +228,29 @@ class CompressionEngine:
 
     def recall(self, session_id: str, ref: str) -> Elision | None:
         st = self.sessions.get(session_id)
-        if st and ref in st.by_ref:
-            return st.by_ref[ref]
-        for other in self.sessions.values():
-            if ref in other.by_ref:
-                return other.by_ref[ref]
-        return None
+        return st.by_ref.get(ref) if st else None
 
     # ----------------------------------------------------------------- helpers
     def _protected(self, blocks: list[Block], n_msgs: int) -> set[str]:
         tail_start = max(0, n_msgs - self.keep_tail)
         prot: set[str] = set()
         for b in blocks:
-            if b.msg_index >= tail_start:
+            if b.msg_index >= tail_start or b.tool_name in self.exclude_tools:
                 prot.add(b.fp)
             elif b.is_error and b.msg_index >= n_msgs - 3 * self.keep_tail:
                 prot.add(b.fp)   # recent errors: the model is probably still fixing them
         return prot
 
-    def _make_elision(self, st: SessionState, c: Candidate) -> Elision:
+    def _make_elision(self, st: SessionState, c: Candidate, model: str | None) -> Elision:
         b = c.block
-        ref = f"r{st.next_ref}"
-        st.next_ref += 1
+        # Stable across restarts, distinct across sessions even for identical histories.
+        key = json.dumps([st.session_id, b.fp]).encode()
+        ref = "r" + hashlib.blake2s(key, digest_size=12).hexdigest()
         path = file_path_of(b.tool_input)
         stub = _stub(ref, b, c.est_tokens, path)
         return Elision(
             ref=ref, fp=b.fp, kind=b.kind, tool_name=b.tool_name, path=path,
-            est_tokens=c.est_tokens - self.estimator.estimate_text(stub),
+            est_tokens=c.est_tokens - self.estimator.estimate_text(stub, model),
             chars=len(b.text), stub=stub, reasons=c.reasons, score=c.score,
             original=b.content, idents=b.idents,
         )
@@ -328,7 +328,6 @@ def _block_fp(role: str, blk: dict[str, Any]) -> str:
 
 def _conversation_key(body: dict[str, Any], original_fps: list[str]) -> str:
     """Same system prompt + same opening message = same conversation thread."""
-    import hashlib
     sys_text = text_of(body.get("system"))
     head = original_fps[0] if original_fps else ""
     return hashlib.sha1((sys_text[:4000] + "|" + head).encode("utf-8")).hexdigest()[:12]

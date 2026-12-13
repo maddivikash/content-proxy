@@ -114,14 +114,12 @@ def cmd_mcp(_: argparse.Namespace) -> None:
 
 
 def cmd_eval(a: argparse.Namespace) -> None:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from evals.harness import run_cli
+    from .evals.harness import run_cli
     run_cli(a)
 
 
 def cmd_demo(a: argparse.Namespace) -> None:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from evals.demo import run_demo
+    from .evals.demo import run_demo
     run_demo(turns=a.turns, policy=a.policy)
 
 

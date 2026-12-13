@@ -3,7 +3,7 @@
 A drop-in HTTP proxy between your coding agent (Claude Code, or anything that
 speaks the Anthropic Messages API) and the model. It intercepts every request,
 compresses the conversation context by relevance, streams the response back
-unchanged, and **proves per session whether it actually saved anything** —
+unchanged, and **estimates savings per session** —
 in tokens, in dollars, net of the prompt-cache misses it caused.
 
 ```
@@ -12,21 +12,20 @@ Claude Code ──ANTHROPIC_BASE_URL──▶ ctxproxy ──▶ api.anthropic.c
                        SQLite ledger ◀┘  ▶ stats · dashboard · statusline · MCP tools
 ```
 
-No change to the developer's workflow: one environment variable.
+Use Python 3.11+ on a trusted single-user machine. Keep the server on loopback. **The dashboard and recall API are unauthenticated, and the SQLite ledger stores original elided content.** Read [Security and privacy](SECURITY.md) before using real code.
+
+[Contributing](CONTRIBUTING.md) · [MIT license](LICENSE) · [Research](docs/RESEARCH.md)
 
 ## Why this is not "just truncate old messages"
 
 Context compression fails silently. The model's output still reads fluently
-after the fact it needed has been dropped. So this project was built in the
-order the evaluation harness → the compression engine, and every design
-decision below is backed by a measured number or a cited source
-(`docs/RESEARCH.md`, 12 verified papers and engineering posts).
+after the fact it needed has been dropped. The offline harness compares prompt size, fact retention and cache behavior against two baselines.
 
 | Principle | What ctxproxy does | Source |
 |---|---|---|
-| Deterministic masking beats LLM summarization for stale tool output | Default policy elides old tool results with a short stub; no LLM call, ~10 ms per request | JetBrains "The Complexity Trap", NeurIPS'25 DL4Code |
+| Compare inexpensive observation masking | The mask policy replaces stale tool results with stubs without an extra model call | JetBrains "The Complexity Trap", NeurIPS'25 DL4Code |
 | KV-cache hit rate is the metric, not token count | Elision set is **frozen between compaction events** so the prompt prefix stays byte-identical; the ledger tracks cache reads/writes and charges the proxy for busts it caused | Manus context-engineering post; Anthropic prompt-caching docs |
-| Compression must be reversible | Every elided block gets a ref id; the agent can `recall_context("r17")` over MCP, and the proxy **auto-restores** a block when a new user message references it | MemGPT; Manus |
+| Compression must be reversible | Every elided block gets a ref id; the agent can `recall_context("r02a3d13dc1d6a6a8c259f5bf")` over MCP, and the proxy **auto-restores** a block when a new user message references it | MemGPT; Manus |
 | Relevance, not recency | Blocks are scored by rarity-weighted forward references, question overlap, working set, errors, duplicate reads | LongLLMLingua; Selective Context |
 | Put needed material at the edges | Auto-restored content is appended at the tail of the newest message, never in the middle | "Lost in the Middle" |
 | Measure honestly | Savings are computed from the provider's billed `usage`, priced at the session's blended cached/uncached rate, minus penalties; `count_tokens` anchors estimates at compaction events | Anthropic pricing docs |
@@ -34,7 +33,8 @@ decision below is backed by a measured number or a cited source
 ## Quick start
 
 ```bash
-cd context-proxy
+git clone https://github.com/maddivikash/content-proxy.git
+cd content-proxy
 python3 -m venv .venv && . .venv/bin/activate && pip install -e ".[dev]"
 
 ctxproxy demo            # offline: mock API + proxy + 40-turn synthetic agent session
@@ -102,8 +102,8 @@ Policies (`CTXPROXY_POLICY`): `passthrough` (control), `mask` (oldest tool resul
 Stub left in place of an elided block:
 
 ```
-[ctxproxy elided r17: Read src/lib/auth.ts, ~4,212 tokens, 188 lines. If you need the full
-content call the MCP tool recall_context("r17").]
+[ctxproxy elided r02a3d13dc1d6a6a8c259f5bf: Read src/lib/auth.ts, ~4,212 tokens, 188 lines. If you need the full
+content call the MCP tool recall_context("r02a3d13dc1d6a6a8c259f5bf").]
 # src/lib/auth.ts
 import { cookies } from "next/headers"
   throw new Error("session expired")
@@ -144,6 +144,12 @@ Passthrough scores 100% size / 100% recall / 0 busts on every scenario, which is
 
 See `.env.example`. Defaults: high water 60k tokens, low water 40k, keep last 8 messages, ledger at `~/.ctxproxy/ledger.db`.
 
+Export environment variables before starting the server. For example, `CTXPROXY_EXCLUDE_TOOLS=Read,GetPlan ctxproxy serve` keeps results from those exact tool names intact. Mixed-media tool results stay intact automatically. Protected content and restorations can leave prompts above the target.
+
+Copy recall references exactly as shown. Older numeric references that occur in several sessions require an explicit session ID, e.g. `/recall/r1?session=my-session`. Prefixes for `forget` and `merge` are literal and case-sensitive. Merges roll back if legacy references collide.
+
+By default `ctxproxy eval` writes JSON to `~/.ctxproxy/evals/`. Use `--out` to choose another path. The optional judge requires the dev dependencies and may incur provider charges.
+
 ## Layout
 
 ```
@@ -156,6 +162,7 @@ src/ctxproxy/
   mcp_server.py      recall_context / session_savings / explain_compression / list_elided
   report.py          stats tables, statusline, HTML dashboard
   mock_upstream.py   fake Anthropic API with prefix-cache simulation (tests, demo)
-evals/               harness, scenarios, demo          tests/  pytest suite
+  evals/             harness, scenarios, demo
+tests/               pytest suite
 docs/RESEARCH.md     literature review with design implications
 ```

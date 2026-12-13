@@ -85,3 +85,30 @@ def test_label(tmp_path):
     led.label("s1", project="my-app", title="fix tests")
     s = led.session_summary("s1")
     assert s["project"] == "my-app" and s["title"] == "fix tests"
+
+
+def test_literal_prefix_and_new_merge_target(tmp_path):
+    led = Ledger(tmp_path / "ledger.db")
+    for sid in ("a_1", "ab1", "a%2"):
+        led.record(_rec(session=sid))
+    assert led.forget("a_") == 1
+    assert led.merge("a%", "new") == 1
+    assert led.session_summary("new")["requests"] == 1
+    assert led.session_summary("ab1")
+    with pytest.raises(ValueError):
+        led.forget("")
+
+
+def test_legacy_ref_ambiguity_and_atomic_merge(tmp_path):
+    import sqlite3
+    from ctxproxy.compress.engine import Elision
+    led = Ledger(tmp_path / "ledger.db")
+    for sid in ("a", "b"):
+        led.record(_rec(session=sid))
+        led.record_elisions(sid, [Elision("r1", sid, "tool_result", None, None, 50, 200, "", [], 0, sid)])
+    assert led.recall("r1") is None
+    with pytest.raises(sqlite3.IntegrityError):
+        led.merge("a", "b")
+    for sid in ("a", "b"):
+        assert led.recall("r1", sid)["original"] == sid
+        assert led.session_summary(sid)["requests"] == 1

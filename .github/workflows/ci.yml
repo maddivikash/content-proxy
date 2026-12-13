@@ -1,0 +1,27 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install ".[dev]"
+      - run: python -m pytest -q
+      - run: CTXPROXY_TEST_TCP=1 python -m pytest -q tests/test_proxy.py
+      - name: Verify installed commands outside the checkout
+        run: |
+          cd "$RUNNER_TEMP"
+          ctxproxy demo
+          ctxproxy eval --scenarios small --out smoke.json
+          python -c 'import json; rows=json.load(open("smoke.json")); assert len(rows)==3 and all(r["valid"] for r in rows)'

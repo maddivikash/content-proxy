@@ -1,5 +1,6 @@
 """End-to-end: real HTTP through the proxy to the mock upstream (in-process)."""
 import json
+import os
 import socket
 import threading
 import time
@@ -7,6 +8,7 @@ import time
 import httpx
 import pytest
 import uvicorn
+from starlette.testclient import TestClient
 
 from ctxproxy.config import Settings
 from ctxproxy.mock_upstream import MockUpstream
@@ -24,7 +26,10 @@ def _serve(app):
     port = _free_port()
     srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
     threading.Thread(target=srv.run, daemon=True).start()
+    deadline = time.monotonic() + 10
     while not srv.started:
+        if time.monotonic() > deadline:
+            raise RuntimeError("test server did not start")
         time.sleep(0.02)
     return srv, port
 
@@ -32,14 +37,23 @@ def _serve(app):
 @pytest.fixture
 def stack(tmp_path):
     mock = MockUpstream()
-    _, up_port = _serve(mock.app)
-    s = Settings()
-    s.upstream = f"http://127.0.0.1:{up_port}"
-    s.db_path = tmp_path / "ledger.db"
-    s.high_water, s.low_water, s.keep_tail = 6000, 3000, 4
-    proxy = ProxyApp(s)
-    _, px_port = _serve(proxy.app)
-    yield mock, proxy, f"http://127.0.0.1:{px_port}"
+    s = Settings(db_path=tmp_path / "ledger.db", high_water=6000, low_water=3000, keep_tail=4,
+                 record_dir=None, upstream="http://mock", exact_counting=True)
+    if os.getenv("CTXPROXY_TEST_TCP") == "1":
+        upstream, up_port = _serve(mock.app)
+        try:
+            s.upstream = f"http://127.0.0.1:{up_port}"
+            proxy = ProxyApp(s)
+            server, px_port = _serve(proxy.app)
+            try:
+                yield mock, proxy, httpx.Client(base_url=f"http://127.0.0.1:{px_port}", timeout=30)
+            finally:
+                server.should_exit = True
+        finally:
+            upstream.should_exit = True
+    else:
+        proxy = ProxyApp(s, transport=httpx.ASGITransport(app=mock.app))
+        yield mock, proxy, TestClient(proxy.app)
 
 
 def _drain(r):
@@ -47,10 +61,10 @@ def _drain(r):
 
 
 def test_stream_passthrough_records_usage_and_savings(stack):
-    mock, proxy, url = stack
+    mock, proxy, client = stack
     b = body(conversation(12), stream=True, metadata={"user_id": json.dumps({"device_id": "d", "session_id": "11111111-2222"})})
     b["system"] = "You are a coding agent.\n# Environment\n - Primary working directory: /Users/me/Projects/my-app\n"
-    with httpx.Client(base_url=url, timeout=30) as c:
+    with client as c:
         with c.stream("POST", "/v1/messages", json=b, headers={"x-api-key": "k", "anthropic-version": "2023-06-01"}) as r:
             assert r.status_code == 200
             assert r.headers["x-ctxproxy-session"] == "11111111-2222"
@@ -74,9 +88,9 @@ def test_stream_passthrough_records_usage_and_savings(stack):
 
 
 def test_non_stream_and_prefix_stability_across_turns(stack):
-    mock, proxy, url = stack
+    mock, proxy, client = stack
     msgs = conversation(12)
-    with httpx.Client(base_url=url, timeout=30) as c:
+    with client as c:
         r1 = c.post("/v1/messages", json=body(msgs), headers={"x-ctxproxy-session": "sess"})
         assert r1.status_code == 200 and r1.json()["usage"]["output_tokens"] == 12
         msgs2 = msgs + [{"role": "assistant", "content": [{"type": "text", "text": "ok"}]}, {"role": "user", "content": "next"}]
@@ -93,8 +107,8 @@ def test_non_stream_and_prefix_stability_across_turns(stack):
 
 
 def test_stats_recall_explain_and_dashboard(stack):
-    mock, proxy, url = stack
-    with httpx.Client(base_url=url, timeout=30) as c:
+    mock, proxy, client = stack
+    with client as c:
         c.post("/v1/messages", json=body(conversation(12)), headers={"x-ctxproxy-session": "sess"})
         time.sleep(0.2)
         st = c.get("/stats.json").json()
@@ -112,8 +126,8 @@ def test_stats_recall_explain_and_dashboard(stack):
 
 
 def test_anonymous_session_is_stable_hash_and_bad_json_passes_through(stack):
-    mock, proxy, url = stack
-    with httpx.Client(base_url=url, timeout=30) as c:
+    mock, proxy, client = stack
+    with client as c:
         h = c.post("/v1/messages", json=body(conversation(2)), headers={"x-claude-code-session-id": "cc-uuid-1"}).headers
         assert h["x-ctxproxy-session"] == "cc-uuid-1"
         a = c.post("/v1/messages", json=body(conversation(2))).headers["x-ctxproxy-session"]
@@ -124,3 +138,44 @@ def test_anonymous_session_is_stable_hash_and_bad_json_passes_through(stack):
         # unrelated endpoints pass straight through
         ct = c.post("/v1/messages/count_tokens", json={"model": "m", "messages": [{"role": "user", "content": "x" * 36}]})
         assert ct.json()["input_tokens"] == 14
+
+
+def test_private_recording_and_recall_scope(stack, tmp_path):
+    _, proxy, client = stack
+    proxy.settings.record_dir = tmp_path
+    with client as c:
+        payload = body(conversation(12), metadata={"user_id": json.dumps({"session_id": "../bad/☃"})})
+        response = c.post("/v1/messages", json=payload)
+        sid = response.headers["x-ctxproxy-session"]
+        assert sid.startswith("sid-")
+        recording, = tmp_path.glob("*.json")
+        assert json.loads(recording.read_bytes()) == payload
+        ref = proxy.ledger.elisions(sid)[0]["ref"]
+        assert c.get(f"/recall/{ref}?session=other").status_code == 404
+        assert c.get(f"/recall/{ref}").status_code == 200
+        for limit in ("-1", "0", "bad"):
+            assert c.get("/timeline.json", params={"limit": limit}).status_code == 400
+
+
+@pytest.mark.parametrize("stream", [True, False])
+def test_query_forwarding_and_compressed_responses(tmp_path, stream):
+    import gzip
+
+    def upstream(request):
+        assert request.url.params.get_list("tag") == ["a", "b"]
+        assert request.headers["x-api-key"] == "test"
+        assert "x-ctxproxy-session" not in request.headers
+        data = b'data: {"type":"message_delta","usage":{"output_tokens":8}}\n\n' if stream else b'{"ok":true}'
+        return httpx.Response(200, headers={"content-encoding": "gzip"},
+                              stream=httpx.ByteStream(gzip.compress(data)))
+
+    proxy = ProxyApp(Settings(db_path=tmp_path / "test.db", record_dir=None), transport=httpx.MockTransport(upstream))
+    with TestClient(proxy.app) as client:
+        r = client.post("/v1/messages?tag=a&tag=b", json=body(conversation(1), stream=stream),
+                        headers={"x-ctxproxy-session": "test", "x-api-key": "test"})
+        assert "content-encoding" not in r.headers
+        if stream:
+            assert r.content.startswith(b"data:")
+            assert proxy.ledger.requests("test")[0]["output_tokens"] == 8
+        else:
+            assert r.json()["ok"]

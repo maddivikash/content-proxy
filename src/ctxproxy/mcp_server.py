@@ -42,7 +42,7 @@ def _get(path: str, **params: str) -> dict:
 @mcp.tool()
 def recall_context(ref: str, session_id: str = "") -> str:
     """Restore the full content of a block the ctxproxy elided from context.
-    `ref` is the id shown in the stub, e.g. "r17"."""
+    `ref` is the id shown in the stub, use the exact value. For ambiguous legacy refs, supply session_id."""
     d = _get(f"/recall/{ref}", session=session_id)
     if "error" in d:
         return d["error"]
