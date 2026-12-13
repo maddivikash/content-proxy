@@ -1,0 +1,69 @@
+name: MCP clients
+on:
+  workflow_dispatch:
+  push:
+    branches: [test/mcp-clients]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        client: [gemini, opencode, cursor]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: python -m pip install .
+      - name: Check client with a temporary profile
+        env:
+          CLIENT: ${{ matrix.client }}
+          NO_COLOR: '1'
+          OPENCODE_DISABLE_AUTOUPDATE: 'true'
+          OPENCODE_DISABLE_MODELS_FETCH: 'true'
+        shell: bash
+        run: |
+          set -eu
+          export HOME="$(mktemp -d)"
+          cd "$HOME"
+          mkdir work
+          cd work
+          MCP_BIN="$(command -v ctxproxy-mcp)"
+          ctxproxy mcp-check
+          case "$CLIENT" in
+            gemini)
+              npm install -g @google/gemini-cli
+              gemini --version
+              gemini mcp add ctxproxy "$MCP_BIN"
+              gemini mcp list | tee status.log
+              grep -i ctxproxy status.log | grep -iw connected
+              ;;
+            opencode)
+              npm install -g opencode-ai
+              opencode --version
+              printf '{"mcp":{"ctxproxy":{"type":"local","command":["%s"]}}}' "$MCP_BIN" > opencode.json
+              opencode mcp list --standalone |& tee status.log
+              grep -i ctxproxy status.log
+              grep -iw connected status.log
+              ;;
+            cursor)
+              mkdir -p "$HOME/.cursor" "$HOME/agent"
+              curl -fsSL --retry 2 https://downloads.cursor.com/lab/2026.12.10-bbb5732/linux/x64/agent-cli-package.tar.gz -o "$HOME/agent.tar.gz"
+              tar -xzf "$HOME/agent.tar.gz" --strip-components=1 -C "$HOME/agent"
+              printf '{"mcpServers":{"ctxproxy":{"command":"%s","args":[]}}}' "$MCP_BIN" > "$HOME/.cursor/mcp.json"
+              "$HOME/agent/cursor-agent" --version
+              "$HOME/agent/cursor-agent" mcp --help
+              "$HOME/agent/cursor-agent" mcp list-tools ctxproxy |& tee tools.log
+              grep compress_context tools.log
+              grep recall_excerpt tools.log
+              ;;
+          esac
