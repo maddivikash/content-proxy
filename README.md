@@ -78,6 +78,8 @@ claude mcp add --scope user --transport stdio ctxproxy -- "$MCP_BIN"
 claude mcp get ctxproxy
 ```
 
+Gemini CLI can disable MCP servers in untrusted folders, including servers added at user scope. Run the check in a project you trust and review the folder trust prompt. A disabled server has not connected.
+
 For [Cursor](https://cursor.com/docs/context/mcp) or [Claude Desktop](https://modelcontextprotocol.io/docs/develop/connect-local-servers), merge this entry into the client's MCP JSON settings. Replace the example path with the full path printed above. Use forward slashes or double backslashes on Windows.
 
 ```json

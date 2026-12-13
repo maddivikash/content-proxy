@@ -44,16 +44,16 @@ jobs:
               npm install -g @google/gemini-cli@0.73.0
               gemini --version
               gemini mcp add --scope user ctxproxy "$MCP_BIN"
-              gemini mcp list | tee status.log
-              grep -i ctxproxy status.log | grep -iw connected
+              # Trust only the empty disposable directory created above.
+              GEMINI_CLI_TRUST_WORKSPACE=true gemini mcp list |& tee status.log
+              sed -E 's/\x1B\[[0-9;]*[mK]//g' status.log | grep -i ctxproxy | grep -iw connected
               ;;
             opencode)
               npm install -g opencode-ai@1.19.6
               opencode --version
               printf '{"mcp":{"ctxproxy":{"type":"local","command":["%s"]}}}' "$MCP_BIN" > opencode.json
               opencode mcp list |& tee status.log
-              grep -i ctxproxy status.log
-              grep -iw connected status.log
+              sed -E 's/\x1B\[[0-9;]*[mK]//g' status.log | grep -i ctxproxy | grep -iw connected
               ;;
             cursor)
               mkdir -p "$HOME/.cursor" "$HOME/agent"
