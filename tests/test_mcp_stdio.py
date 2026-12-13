@@ -68,3 +68,31 @@ def test_no_fallback_to_unrelated_session(monkeypatch):
         assert "ambiguous" in mcp_server.session_savings(sid)
     assert "Invalid" in mcp_server.explain_compression("../stats")
     assert "Invalid" in mcp_server.recall_context("../stats")
+
+
+@pytest.mark.parametrize("section", ["mcpServers", "servers", "mcp"])
+async def test_readme_launch_configs(section, tmp_path):
+    """Run the README command from each config dialect, independently of the editor UI."""
+    import re
+    from pathlib import Path
+
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text()
+    blocks = [json.loads(s) for s in re.findall(r"```json\n(.*?)\n```", readme, re.S)]
+    entry, = [b[section]["ctxproxy"] for b in blocks if section in b]
+    command = entry["command"]
+    argv = command if isinstance(command, list) else [command, *entry["args"]]
+    assert argv == ["/absolute/path/to/ctxproxy-mcp"]
+    binary = shutil.which("ctxproxy-mcp")
+    if not binary:
+        pytest.skip("Requires the installed ctxproxy-mcp command on PATH")
+    params = StdioServerParameters(command=binary, args=argv[1:], cwd=str(tmp_path))
+    async with asyncio.timeout(25), stdio_client(params) as (reader, writer):
+        async with ClientSession(reader, writer) as client:
+            await client.initialize()
+            assert {t.name for t in (await client.list_tools()).tools} == {"compress_context", "recall_excerpt"}
+            sample = "正常\r\n" * 400 + "ERROR marker_42 🧪" + "\nok" * 1000
+            result = await client.call_tool("compress_context", {"text": sample, "query": "marker_42", "max_chars": 400})
+            data = json.loads(result.content[0].text)
+            assert "marker_42" in data["excerpt"]
+            result = await client.call_tool("recall_excerpt", {"ref": data["ref"], "limit": 32000})
+            assert json.loads(result.content[0].text)["text"] == sample

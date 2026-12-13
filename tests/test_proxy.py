@@ -179,3 +179,37 @@ def test_query_forwarding_and_compressed_responses(tmp_path, stream):
             assert proxy.ledger.requests("test")[0]["output_tokens"] == 8
         else:
             assert r.json()["ok"]
+
+
+@pytest.mark.skipif(os.getenv("CTXPROXY_TEST_TCP") != "1", reason="requires a loopback listener")
+async def test_mcp_tools_against_running_proxy(stack):
+    """Use MCP over stdio, proxy over TCP and only a synthetic upstream."""
+    import asyncio
+    import sys
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    _, proxy, client = stack
+    sid = "example-session"
+    with client as c:
+        payload = body(conversation(12))
+        response = c.post("/v1/messages", json=payload, headers={"x-ctxproxy-session": sid})
+        response.raise_for_status()
+        ref = proxy.ledger.elisions(sid)[0]["ref"]
+        params = StdioServerParameters(command=sys.executable, args=["-m", "ctxproxy.cli", "mcp"],
+                                       env={"CTXPROXY_URL": str(c.base_url)})
+        async with asyncio.timeout(30), stdio_client(params) as (reader, writer):
+            async with ClientSession(reader, writer) as session:
+                await session.initialize()
+
+                async def call(name, **args):
+                    result = await session.call_tool(name, args)
+                    assert not result.model_dump(by_alias=True)["isError"]
+                    return result.content[0].text
+
+                summary = json.loads(await call("session_savings", session_id=sid))
+                assert summary["tokens_removed"] > 0 and summary["requests"] == 1
+                assert ref in await call("list_elided", session_id=sid)
+                assert json.loads(await call("explain_compression", session_id=sid))["compaction_event"]
+                assert "value_" in await call("recall_context", session_id=sid, ref=ref)
+                assert "unknown ref" in await call("recall_context", session_id="other", ref=ref)

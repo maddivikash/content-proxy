@@ -70,7 +70,7 @@ codex mcp add ctxproxy -- "$MCP_BIN"
 codex mcp get ctxproxy
 
 # Gemini CLI
-gemini mcp add ctxproxy "$MCP_BIN"
+gemini mcp add --scope user ctxproxy "$MCP_BIN"
 gemini mcp list
 
 # Claude Code

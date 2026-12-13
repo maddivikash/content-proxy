@@ -41,17 +41,17 @@ jobs:
           ctxproxy mcp-check
           case "$CLIENT" in
             gemini)
-              npm install -g @google/gemini-cli
+              npm install -g @google/gemini-cli@0.73.0
               gemini --version
-              gemini mcp add ctxproxy "$MCP_BIN"
+              gemini mcp add --scope user ctxproxy "$MCP_BIN"
               gemini mcp list | tee status.log
               grep -i ctxproxy status.log | grep -iw connected
               ;;
             opencode)
-              npm install -g opencode-ai
+              npm install -g opencode-ai@1.19.6
               opencode --version
               printf '{"mcp":{"ctxproxy":{"type":"local","command":["%s"]}}}' "$MCP_BIN" > opencode.json
-              opencode mcp list --standalone |& tee status.log
+              opencode mcp list |& tee status.log
               grep -i ctxproxy status.log
               grep -iw connected status.log
               ;;
