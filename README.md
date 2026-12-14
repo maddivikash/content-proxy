@@ -36,6 +36,8 @@ after the fact it needed has been dropped. The offline harness compares prompt s
 
 Use **one local stdio server** with Codex, Gemini CLI, Claude Code, Claude Desktop, Cursor, VS Code Copilot or OpenCode. Each client starts its own process. No API key, background proxy or listening port is required for the two local tools.
 
+See [MCP verification status](docs/MCP_STATUS.md) for tested client versions, evidence, and open checks.
+
 | Command | Tools | When to use it |
 |---|---|---|
 | `ctxproxy-mcp` or `ctxproxy mcp --standalone` | `compress_context`, `recall_excerpt` | Extract relevant lines from supplied text and recover the original in pages. |
