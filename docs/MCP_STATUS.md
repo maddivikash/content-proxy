@@ -1,0 +1,27 @@
+# MCP verification status
+
+Updated 2026-12-14. Tested server revision [`771ebd9`](https://github.com/maddivikash/content-proxy/commit/771ebd9ba23fc74846249b2f414654a465f9393a).
+
+## Server checks
+
+- Fresh package install on macOS arm64 with Python 3.14. `ctxproxy mcp-check` negotiated stdio, discovered both standalone tools, and verified compression and exact recall.
+- `CTXPROXY_TEST_TCP=1 python -m pytest -q` passed all 54 tests with the installed commands on PATH. Coverage includes both MCP modes, the README launch examples, and proxy-backed MCP calls against a local test service.
+- [Main CI](https://github.com/maddivikash/content-proxy/actions/runs/49133399951) passed on Python 3.11 through 3.14. [MCP client CI](https://github.com/maddivikash/content-proxy/actions/runs/49132269647) passed for the same server revision.
+
+## Clients
+
+| Client | Verified level | Evidence |
+| --- | --- | --- |
+| Codex CLI 0.177.4, macOS arm64 | Tool discovery | Codex app server `mcpServerStatus/list` listed `compress_context` and `recall_excerpt`. |
+| Claude Code 2.1.334, macOS arm64 | Connected | `claude mcp add` and `claude mcp get ctxproxy` returned Connected with a temporary profile. |
+| Gemini CLI 0.73.0, Linux x64 | Connected | `gemini mcp list` returned Connected in a disposable trusted workspace. [CI job](https://github.com/maddivikash/content-proxy/actions/runs/49132269647/job/151137907179) |
+| OpenCode 1.19.6, Linux x64 | Connected | `opencode mcp list` returned Connected from a temporary project config. [CI job](https://github.com/maddivikash/content-proxy/actions/runs/49132269647/job/151137906827) |
+| Cursor CLI, Linux x64 | Tool discovery | The pinned Cursor Agent build exposed both tools via `cursor-agent mcp list-tools ctxproxy`. The Cursor editor UI remains unverified. [CI job](https://github.com/maddivikash/content-proxy/actions/runs/49132269647/job/151137907089) |
+| VS Code 1.148.0, macOS arm64 | Tool calls and exact recall | The local VS Code MCP host started the server from `.vscode/mcp.json`. The VS Code language-model tool API called both tools and recovered the original text exactly. A signed-in Copilot Chat prompt remains unverified. |
+| Claude Desktop 19.9903.1, macOS arm64 | Connected and listed tools | With a temporary `mcpServers` entry, the signed-in app logged a successful stdio connection, initialization, and `tools/list` response. The automated README launch test also exercised both tools. |
+
+## Client UI follow-up
+
+The matrix verifies local server compatibility at the levels shown above. For a model-driven smoke test, use the [README synthetic prompt](../README.md#choose-your-client) in Claude Desktop, the Cursor editor, or signed-in VS Code Copilot Chat. Record the client version and whether it called both tools and returned the exact original. For Claude Desktop, see the [MCP setup guide](https://modelcontextprotocol.io/docs/develop/connect-local-servers).
+
+See [CONTRIBUTING.md](../CONTRIBUTING.md) for local test setup and [.github/workflows/mcp-clients.yml](../.github/workflows/mcp-clients.yml) for the isolated Linux client checks.
