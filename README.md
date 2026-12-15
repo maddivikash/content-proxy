@@ -65,7 +65,7 @@ The check starts the installed server, negotiates MCP, lists tools, extracts a k
 For Node-based MCP clients, the [npm launcher](npm/README.md) starts the same standalone server with `npx` and `uvx`:
 
 ```sh
-npx --yes --package=@vikashmaddi/ctxproxy-mcp@0.1.0 -- ctxproxy-mcp
+npx --yes --package=@vikashmaddi/ctxproxy-mcp@0.1.1 -- ctxproxy-mcp
 ```
 
 ### Try it on a CI failure

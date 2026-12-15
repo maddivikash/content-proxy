@@ -1,6 +1,6 @@
 {
   "name": "@vikashmaddi/ctxproxy-mcp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Launch the ctxproxy standalone MCP server over stdio with uvx",
   "license": "MIT",
   "repository": {

@@ -1,6 +1,6 @@
 # MCP verification status
 
-Updated 2026-12-15. Tested server revision [`771ebd9`](https://github.com/maddivikash/content-proxy/commit/771ebd9ba23fc74846249b2f414654a465f9393a).
+Updated 2026-12-16. Tested server revision [`771ebd9`](https://github.com/maddivikash/content-proxy/commit/771ebd9ba23fc74846249b2f414654a465f9393a).
 
 ## Server checks
 
@@ -10,10 +10,10 @@ Updated 2026-12-15. Tested server revision [`771ebd9`](https://github.com/maddiv
 
 ## npm launcher
 
-Published as [`@vikashmaddi/ctxproxy-mcp@0.1.0`](https://www.npmjs.com/package/@vikashmaddi/ctxproxy-mcp). Install with:
+Published as [`@vikashmaddi/ctxproxy-mcp@0.1.1`](https://www.npmjs.com/package/@vikashmaddi/ctxproxy-mcp). Install with:
 
 ```sh
-npx --yes --package=@vikashmaddi/ctxproxy-mcp@0.1.0 -- ctxproxy-mcp
+npx --yes --package=@vikashmaddi/ctxproxy-mcp@0.1.1 -- ctxproxy-mcp
 ```
 
 - Registry install verified on macOS arm64 with Node 18+ and `uvx 0.13.15`. `initialize` negotiated MCP and `tools/list` returned both `compress_context` and `recall_excerpt`.
@@ -22,9 +22,7 @@ npx --yes --package=@vikashmaddi/ctxproxy-mcp@0.1.0 -- ctxproxy-mcp
 - On first use, `uvx` downloads the pinned backend and a suitable Python runtime if the host lacks one. Node-only hosts therefore need network access on first launch.
 - The [CI-log trial](../examples/ci_log_trial.py) extracted the Gemini workspace trust warning from a [failed run](https://github.com/maddivikash/content-proxy/actions/runs/49127164569) and recovered all 87,669 input characters in 22 pages. This maintainer-run trial uses this repository's own public log. Independent downstream use remains unverified.
 
-### npm registry open check
-
-The registry copy of `0.1.0` was published before `npm/README.md` was updated, so the npmjs.com page still shows the older pinned-tarball install command. That command works; the registry name also works. Refreshing the page needs a `0.1.1` publish, which is blocked: the account is `auth-and-writes` but no TOTP authenticator is enrolled, and the security-key prompt in the CLI approval page does not complete. Next step: enroll a TOTP authenticator app on the npm account, or set 2FA to `auth-only`, then publish `0.1.1` and update the version strings in `README.md`, `npm/README.md`, and this file.
+On 2026-12-16 the registry listed version 0.1.1 as `latest` and served the updated install command. Running that command against the CI-log trial surfaced the workspace trust warning and recovered all 87,669 characters in 22 pages.
 
 ## Clients
 
