@@ -1,12 +1,16 @@
 # MCP verification status
 
-Updated 2026-12-14. Tested server revision [`771ebd9`](https://github.com/maddivikash/content-proxy/commit/771ebd9ba23fc74846249b2f414654a465f9393a).
+Updated 2026-12-15. Tested server revision [`771ebd9`](https://github.com/maddivikash/content-proxy/commit/771ebd9ba23fc74846249b2f414654a465f9393a).
 
 ## Server checks
 
 - Fresh package install on macOS arm64 with Python 3.14. `ctxproxy mcp-check` negotiated stdio, discovered both standalone tools, and verified compression and exact recall.
 - `CTXPROXY_TEST_TCP=1 python -m pytest -q` passed all 54 tests with the installed commands on PATH. Coverage includes both MCP modes, the README launch examples, and proxy-backed MCP calls against a local test service.
 - [Main CI](https://github.com/maddivikash/content-proxy/actions/runs/49133399951) passed on Python 3.11 through 3.14. [MCP client CI](https://github.com/maddivikash/content-proxy/actions/runs/49132269647) passed for the same server revision.
+
+## npm launcher
+
+On macOS arm64, the packed v0.1.0 launcher started the standalone server through `npx` and `uvx`. The [CI-log trial](../examples/ci_log_trial.py) extracted the Gemini workspace trust warning from a [failed run](https://github.com/maddivikash/content-proxy/actions/runs/49127164569) and recovered all 87,669 input characters in 22 pages. This maintainer-run trial uses this repository's own public log. Independent downstream use remains unverified.
 
 ## Clients
 

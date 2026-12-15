@@ -52,15 +52,28 @@ With Python 3.11+ and Git, run the following in a terminal on macOS or Linux. Us
 ```bash
 python3 -m venv "$HOME/.venvs/ctxproxy"
 . "$HOME/.venvs/ctxproxy/bin/activate"
-python -m pip install "git+https://github.com/maddivikash/content-proxy.git@main"
+python -m pip install "git+https://github.com/maddivikash/content-proxy.git@v0.1.0"
 ctxproxy mcp-check
 MCP_BIN="$(command -v ctxproxy-mcp)"
 echo "$MCP_BIN"
 ```
 
-On Windows, use `py -m venv .venv`, activate with `.venv\Scripts\Activate.ps1`, then run the same pip install and check. Find the executable with `(Get-Command ctxproxy-mcp).Source`. For reproducible installs, replace `main` with a reviewed full commit SHA.
+On Windows, use `py -m venv .venv`, activate with `.venv\Scripts\Activate.ps1`, then run the same pip install and check. Find the executable with `(Get-Command ctxproxy-mcp).Source`. For reproducible installs, replace the release tag with a reviewed full commit SHA.
 
 The check starts the installed server, negotiates MCP, lists tools, extracts a known error and verifies exact recall. Running `ctxproxy-mcp` directly waits for protocol input. That is normal.
+
+For Node-based MCP clients, the [npm launcher](npm/README.md) starts the same standalone server with `npx` and `uvx`.
+
+### Try it on a CI failure
+
+From a checkout, with the Python package installed and the environment active, run the example against a UTF-8 job log (up to one million characters). It prints a 1,600-character excerpt and checks exact recall of every page. Inspect the excerpt to see whether it explains the failure.
+
+```sh
+gh run view 49127164569 --repo maddivikash/content-proxy --log-failed > failed-job.log
+python examples/ci_log_trial.py failed-job.log 'untrusted disabled' ctxproxy-mcp
+```
+
+For another project, substitute its log and a query relevant to its failure. To [report a result](https://github.com/maddivikash/content-proxy/issues), include the client, ctxproxy version, and whether the excerpt captured the cause. Share only public or redacted examples.
 
 ### Choose your client
 
