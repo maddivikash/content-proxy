@@ -22,6 +22,10 @@ npx --yes --package=@vikashmaddi/ctxproxy-mcp@0.1.0 -- ctxproxy-mcp
 - On first use, `uvx` downloads the pinned backend and a suitable Python runtime if the host lacks one. Node-only hosts therefore need network access on first launch.
 - The [CI-log trial](../examples/ci_log_trial.py) extracted the Gemini workspace trust warning from a [failed run](https://github.com/maddivikash/content-proxy/actions/runs/49127164569) and recovered all 87,669 input characters in 22 pages. This maintainer-run trial uses this repository's own public log. Independent downstream use remains unverified.
 
+### npm registry open check
+
+The registry copy of `0.1.0` was published before `npm/README.md` was updated, so the npmjs.com page still shows the older pinned-tarball install command. That command works; the registry name also works. Refreshing the page needs a `0.1.1` publish, which is blocked: the account is `auth-and-writes` but no TOTP authenticator is enrolled, and the security-key prompt in the CLI approval page does not complete. Next step: enroll a TOTP authenticator app on the npm account, or set 2FA to `auth-only`, then publish `0.1.1` and update the version strings in `README.md`, `npm/README.md`, and this file.
+
 ## Clients
 
 | Client | Verified level | Evidence |
