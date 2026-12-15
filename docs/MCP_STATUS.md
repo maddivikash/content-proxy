@@ -10,7 +10,17 @@ Updated 2026-12-15. Tested server revision [`771ebd9`](https://github.com/maddiv
 
 ## npm launcher
 
-On macOS arm64, the packed v0.1.0 launcher started the standalone server through `npx` and `uvx`. The [CI-log trial](../examples/ci_log_trial.py) extracted the Gemini workspace trust warning from a [failed run](https://github.com/maddivikash/content-proxy/actions/runs/49127164569) and recovered all 87,669 input characters in 22 pages. This maintainer-run trial uses this repository's own public log. Independent downstream use remains unverified.
+Published as [`@vikashmaddi/ctxproxy-mcp@0.1.0`](https://www.npmjs.com/package/@vikashmaddi/ctxproxy-mcp). Install with:
+
+```sh
+npx --yes --package=@vikashmaddi/ctxproxy-mcp@0.1.0 -- ctxproxy-mcp
+```
+
+- Registry install verified on macOS arm64 with Node 18+ and `uvx 0.13.15`. `initialize` negotiated MCP and `tools/list` returned both `compress_context` and `recall_excerpt`.
+- Tool-call round trip from the registry build: 21,498 input characters compressed to a 331-character excerpt, then recovered byte-exactly through `recall_excerpt` pagination.
+- The launcher pins the Python backend to reviewed commit [`631b0e0`](https://github.com/maddivikash/content-proxy/commit/631b0e0311751d8edaf9a0479d96f54a23318347), so registry installs run reviewed code regardless of later `main` changes.
+- On first use, `uvx` downloads the pinned backend and a suitable Python runtime if the host lacks one. Node-only hosts therefore need network access on first launch.
+- The [CI-log trial](../examples/ci_log_trial.py) extracted the Gemini workspace trust warning from a [failed run](https://github.com/maddivikash/content-proxy/actions/runs/49127164569) and recovered all 87,669 input characters in 22 pages. This maintainer-run trial uses this repository's own public log. Independent downstream use remains unverified.
 
 ## Clients
 

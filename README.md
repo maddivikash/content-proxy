@@ -62,7 +62,11 @@ On Windows, use `py -m venv .venv`, activate with `.venv\Scripts\Activate.ps1`, 
 
 The check starts the installed server, negotiates MCP, lists tools, extracts a known error and verifies exact recall. Running `ctxproxy-mcp` directly waits for protocol input. That is normal.
 
-For Node-based MCP clients, the [npm launcher](npm/README.md) starts the same standalone server with `npx` and `uvx`.
+For Node-based MCP clients, the [npm launcher](npm/README.md) starts the same standalone server with `npx` and `uvx`:
+
+```sh
+npx --yes --package=@vikashmaddi/ctxproxy-mcp@0.1.0 -- ctxproxy-mcp
+```
 
 ### Try it on a CI failure
 

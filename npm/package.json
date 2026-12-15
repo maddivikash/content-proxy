@@ -1,5 +1,5 @@
 {
-  "name": "@maddivikash/ctxproxy-mcp",
+  "name": "@vikashmaddi/ctxproxy-mcp",
   "version": "0.1.0",
   "description": "Launch the ctxproxy standalone MCP server over stdio with uvx",
   "license": "MIT",
@@ -8,8 +8,16 @@
     "url": "git+https://github.com/maddivikash/content-proxy.git",
     "directory": "npm"
   },
-  "bin": { "ctxproxy-mcp": "bin/ctxproxy-mcp.cjs" },
-  "files": ["bin"],
-  "engines": { "node": ">=18" },
-  "publishConfig": { "access": "public" }
+  "bin": {
+    "ctxproxy-mcp": "bin/ctxproxy-mcp.cjs"
+  },
+  "files": [
+    "bin"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
 }
